@@ -7,6 +7,7 @@ import { CampoFormulario } from "@/components/comunes/campo-formulario";
 import { FormularioDialogo } from "@/components/comunes/formulario-dialogo";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { formatearCantidad } from "@/lib/cantidades";
 import { llamarApi } from "@/lib/cliente-api";
 import { TIPOS_MOVIMIENTO } from "@/lib/constantes";
 import { ETIQUETAS_TIPO_MOVIMIENTO } from "@/lib/etiquetas";
@@ -39,7 +40,7 @@ export function FormularioMovimiento({ insumo, onCerrar, onGuardado }: {
   return (
     <FormularioDialogo
       titulo={`Movimiento de ${insumo.nombre}`}
-      descripcion="Un egreso no puede superar el stock disponible."
+      descripcion={`Stock actual: ${formatearCantidad(insumo.stock_actual, insumo.unidad)}. Un egreso no puede superar el stock disponible.`}
       idFormulario="formulario-movimiento"
       enviando={formState.isSubmitting}
       onCerrar={onCerrar}

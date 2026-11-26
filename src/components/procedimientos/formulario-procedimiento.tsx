@@ -12,6 +12,7 @@ import { ConfirmarDialogo } from "@/components/comunes/confirmar-dialogo";
 import { FormularioDialogo } from "@/components/comunes/formulario-dialogo";
 import { SelectOpciones } from "@/components/comunes/select-opciones";
 import { Button } from "@/components/ui/button";
+import { InputChip } from "@/components/comunes/input-chip";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { llamarApi, obtenerJson } from "@/lib/cliente-api";
@@ -97,7 +98,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
             </CampoFormulario>
             {incluyeChipeo(tipo) && (
               <CampoFormulario id="numero_chip_colocado" etiqueta="Chip colocado (15 dígitos)" error={errores.numero_chip_colocado?.message}>
-                <Input id="numero_chip_colocado" inputMode="numeric" {...register("numero_chip_colocado")} />
+                <InputChip id="numero_chip_colocado" {...register("numero_chip_colocado")} />
               </CampoFormulario>
             )}
           </div>

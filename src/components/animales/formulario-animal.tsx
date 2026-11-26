@@ -11,6 +11,7 @@ import { FormularioDialogo } from "@/components/comunes/formulario-dialogo";
 import { SelectOpciones } from "@/components/comunes/select-opciones";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { InputChip } from "@/components/comunes/input-chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -144,7 +145,7 @@ export function FormularioAnimal({ animal, onCerrar, onGuardado }: {
           etiqueta={chipRegistrado ? "Número de chip (registrado, no se modifica)" : "Número de chip (opcional, 15 dígitos)"}
           error={errores.numero_chip?.message}
         >
-          <Input id="numero_chip" inputMode="numeric" readOnly={chipRegistrado} {...register("numero_chip")} />
+          <InputChip id="numero_chip" readOnly={chipRegistrado} {...register("numero_chip")} />
         </CampoFormulario>
         <Controller
           control={control}

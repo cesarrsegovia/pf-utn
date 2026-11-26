@@ -79,7 +79,7 @@ function iniciarServidor(pgCtl: string, args: string[]): Promise<void> {
 }
 
 /** Indica si hay un servidor aceptando conexiones en host:puerto. */
-function puertoEnUso(host: string, puerto: number): Promise<boolean> {
+export function puertoEnUso(host: string, puerto: number): Promise<boolean> {
   return new Promise((resolver) => {
     const socket = net.connect({ host, port: puerto });
     const terminar = (enUso: boolean) => {

@@ -1,5 +1,5 @@
 import { incluyeChipeo, TIPOS_PROCEDIMIENTO } from "@/lib/constantes";
-import { cantidadPositiva, idSeleccionado, textoOpcional, z } from "./comun";
+import { cantidadPositiva, chipOpcional, idSeleccionado, textoOpcional, z } from "./comun";
 
 /** Insumo usado en un procedimiento y su cantidad. */
 export const esquemaInsumoUsado = z.object({
@@ -15,10 +15,7 @@ export const esquemaProcedimiento = z
   .object({
     turno_id: idSeleccionado("Seleccione un turno"),
     tipo: z.enum(TIPOS_PROCEDIMIENTO, "Seleccione el procedimiento realizado"),
-    numero_chip_colocado: z
-      .string()
-      .trim()
-      .refine((valor) => valor === "" || /^\d{15}$/.test(valor), "El chip debe tener 15 dígitos"),
+    numero_chip_colocado: chipOpcional(),
     observaciones: textoOpcional(1000),
     insumos: z.array(esquemaInsumoUsado).max(20, "Máximo 20 insumos"),
   })

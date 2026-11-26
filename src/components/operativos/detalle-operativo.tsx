@@ -18,7 +18,7 @@ import type { InsumoNecesarioDto } from "@/services/recetas";
 import { FormularioCancelarOperativo } from "./formulario-cancelar-operativo";
 import { FormularioOperativo } from "./formulario-operativo";
 import { esVigente, textoCupo } from "./gestion-operativos";
-import { AvisoFaltantes, faltantesDe, InsumosOperativo } from "./insumos-operativo";
+import { AvisoFaltantes, faltantesDe } from "./insumos-operativo";
 import { PersonalOperativo } from "./personal-operativo";
 
 /** Acciones de cambio de estado del detalle (ver `cambiarEstadoOperativo`). */
@@ -75,7 +75,7 @@ function mensajeExito(accion: AccionEstado, reanudar: boolean, turnosCancelados:
 }
 
 /**
- * Detalle de un operativo (F4): datos, cupo, personal, insumos necesarios, cambios de estado
+ * Detalle de un operativo (F4): datos, cupo, personal, aviso de insumos faltantes, cambios de estado
  * (iniciar, pausar, reanudar, finalizar, suspender), cancelación y turnos. Si el stock no
  * alcanza, muestra un aviso con lo que falta (revisión docente).
  */
@@ -206,10 +206,7 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <div className="grid content-start gap-6">
-          <PersonalOperativo operativo={operativo} puedeGestionar={puedeGestionar && vigente} onCambio={mutate} />
-          <InsumosOperativo insumos={insumos} />
-        </div>
+        <PersonalOperativo operativo={operativo} puedeGestionar={puedeGestionar && vigente} onCambio={mutate} />
         <section>
           <h2 className="mb-3 text-lg font-semibold">Turnos</h2>
           <ListadoTurnos

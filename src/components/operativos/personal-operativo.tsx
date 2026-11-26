@@ -67,16 +67,19 @@ export function PersonalOperativo({ operativo, puedeGestionar, onCambio }: {
         </ul>
       )}
       {puedeGestionar && (
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
+          {/* flex-wrap + min-w-0: en la columna angosta el botón baja de línea en lugar de desbordar. */}
           <Label htmlFor="veterinario_id" className="sr-only">Personal a asignar</Label>
-          <SelectOpciones
-            id="veterinario_id"
-            url="/api/personal/opciones"
-            valor={seleccionado}
-            onCambiar={setSeleccionado}
-            placeholder="Agregar personal…"
-            excluir={operativo.personal.map((persona) => persona.id)}
-          />
+          <div className="min-w-0 flex-1 basis-48">
+            <SelectOpciones
+              id="veterinario_id"
+              url="/api/personal/opciones"
+              valor={seleccionado}
+              onCambiar={setSeleccionado}
+              placeholder="Agregar personal…"
+              excluir={operativo.personal.map((persona) => persona.id)}
+            />
+          </div>
           <Button
             disabled={seleccionado === null || procesando}
             onClick={() => seleccionado !== null && modificar("POST", seleccionado)}

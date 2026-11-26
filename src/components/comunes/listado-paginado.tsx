@@ -11,7 +11,7 @@ import type { EstadoListado } from "@/hooks/use-listado";
  * conectado al estado de `useListado`. Sin `placeholderBusqueda` no muestra el buscador.
  * `aviso` muestra debajo de los filtros un mensaje de validación (por ejemplo, un rango de fechas invertido).
  */
-export function ListadoPaginado<T>({ listado, columnas, claveFila, placeholderBusqueda, filtros, aviso, mensajeVacio }: {
+export function ListadoPaginado<T>({ listado, columnas, claveFila, placeholderBusqueda, filtros, aviso, mensajeVacio, enlaceFila }: {
   listado: EstadoListado<T>;
   columnas: Columna<T>[];
   claveFila: (fila: T) => string | number;
@@ -19,6 +19,8 @@ export function ListadoPaginado<T>({ listado, columnas, claveFila, placeholderBu
   filtros?: ReactNode;
   aviso?: string | null;
   mensajeVacio?: string;
+  /** Ruta de detalle de cada fila: toda la fila se vuelve clicable. */
+  enlaceFila?: (fila: T) => string;
 }) {
   return (
     <>
@@ -35,6 +37,7 @@ export function ListadoPaginado<T>({ listado, columnas, claveFila, placeholderBu
         claveFila={claveFila}
         cargando={listado.cargando}
         mensajeVacio={mensajeVacio}
+        enlaceFila={enlaceFila}
       />
       {listado.datos && (
         <Paginacion

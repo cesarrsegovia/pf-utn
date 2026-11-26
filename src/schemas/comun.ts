@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LONGITUD_CHIP } from "@/lib/constantes";
 
 // Mensajes de validación de Zod en español para todo el sistema.
 // Todos los esquemas deben importar `z` desde este módulo para heredar la configuración.
@@ -64,6 +65,13 @@ export const fechaValida = z.iso.date("Ingrese una fecha válida");
 
 /** Hora HH:MM entre 00:00 y 23:59 (inputs type="time"). */
 export const horaValida = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Ingrese una hora válida (HH:MM)");
+
+/** Número de microchip opcional: vacío (sin chip) o exactamente LONGITUD_CHIP dígitos (ISO 11784/11785). */
+export const chipOpcional = () =>
+  z
+    .string()
+    .trim()
+    .refine((valor) => valor === "" || (valor.length === LONGITUD_CHIP && /^\d+$/.test(valor)), `El chip debe tener ${LONGITUD_CHIP} dígitos`);
 
 /** Id elegido en una lista desplegable; el mensaje se muestra también si no se eligió nada (null). */
 export const idSeleccionado = (mensaje: string) => z.number(mensaje).int(mensaje).positive(mensaje);

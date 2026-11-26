@@ -128,6 +128,9 @@ export function tiposPendientes(animal: { castrado: boolean; numero_chip: string
 export const PREFIJO_MATRICULA = "MP-";
 export const FORMATO_MATRICULA = /^MP-\d{4}$/;
 
+/** Dígitos del número de microchip (ISO 11784/11785). */
+export const LONGITUD_CHIP = 15;
+
 /**
  * Tolerancia (en minutos) para el horario de un turno dado en un operativo en curso: el
  * vecino que se acerca se atiende "ahora", y el formulario precarga la hora actual.

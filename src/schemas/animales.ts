@@ -1,5 +1,5 @@
 import { CONDICIONES_ANIMAL, SEXOS_ANIMAL } from "@/lib/constantes";
-import { esquemaListado, textoOpcional, z } from "./comun";
+import { chipOpcional, esquemaListado, textoOpcional, z } from "./comun";
 
 /**
  * Alta y edición de animales (F2). La especie no se pide: el sistema atiende caninos.
@@ -13,8 +13,8 @@ export const esquemaAnimal = z
     edad_estimada: z.number("Ingrese un número").int("Ingrese años enteros").min(0, "No puede ser negativa").max(30, "Máximo 30 años").nullable(),
     condicion: z.enum(CONDICIONES_ANIMAL, "Seleccione la condición"),
     vecino_id: z.number().int().positive().nullable(),
-    // Microchip ISO 11784/11785: 15 dígitos. Vacío = sin chip.
-    numero_chip: z.string().trim().refine((valor) => valor === "" || /^\d{15}$/.test(valor), "El chip debe tener 15 dígitos"),
+    // Microchip ISO 11784/11785. Vacío = sin chip.
+    numero_chip: chipOpcional(),
     castrado: z.boolean(),
   })
   .refine((datos) => datos.condicion !== "con_tutor" || datos.vecino_id !== null, {

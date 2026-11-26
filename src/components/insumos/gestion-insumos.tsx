@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { ArrowLeftRight, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { AccionesFila } from "@/components/comunes/acciones-fila";
 import { BadgeEstado } from "@/components/comunes/badge-estado";
@@ -19,13 +20,17 @@ import { mensajeDeError } from "@/lib/formularios";
 import type { InsumoDto } from "@/services/insumos";
 import { ConsumoProcedimientos } from "./consumo-procedimientos";
 import { FormularioInsumo } from "./formulario-insumo";
+import { FormularioMovimiento } from "./formulario-movimiento";
 
 /** Badge de alerta de stock: rojo si el stock actual está en o por debajo del mínimo. */
 export function BadgeStock({ insumo }: { insumo: InsumoDto }) {
   return <BadgeEstado texto={insumo.bajo_minimo ? "Bajo mínimo" : "Normal"} tono={insumo.bajo_minimo ? "peligro" : "exito"} />;
 }
 
-/** Pantalla de F6: listado con alerta de stock bajo, alta, edición y baja. El nombre abre el detalle. */
+/**
+ * Pantalla de F6: listado con alerta de stock bajo, alta, edición y baja. El nombre abre el
+ * detalle (historial de movimientos); el botón de la fila registra un ingreso o egreso directo.
+ */
 export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
   puedeGestionar: boolean;
   /** Solo el administrador edita el consumo por procedimiento. */
@@ -33,6 +38,8 @@ export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
 }) {
   const listado = useListado<InsumoDto>("/api/insumos", { stock: "todos" });
   const edicion = useEdicion<InsumoDto>();
+  // Insumo sobre el que se registra un movimiento de stock desde el listado (null: diálogo cerrado).
+  const [aMover, setAMover] = useState<InsumoDto | null>(null);
 
   async function eliminar() {
     if (!edicion.aEliminar) return;
@@ -49,7 +56,7 @@ export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
   const columnas: Columna<InsumoDto>[] = [
     {
       titulo: "Nombre",
-      celda: (i) => <Link href={`/insumos/${i.id}`} className="font-medium underline-offset-4 hover:underline">{i.nombre}</Link>,
+      celda: (i) => <Link href={`/insumos/${i.id}`} className="font-medium text-primary underline underline-offset-4">{i.nombre}</Link>,
     },
     { titulo: "Stock actual", celda: (i) => formatearCantidad(i.stock_actual, i.unidad) },
     { titulo: "Stock mínimo", celda: (i) => formatearCantidad(i.stock_minimo, i.unidad) },
@@ -57,9 +64,19 @@ export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
     ...(puedeGestionar
       ? [{
           titulo: "Acciones",
-          className: "w-28 text-right",
+          className: "w-36 text-right",
           celda: (i: InsumoDto) => (
-            <AccionesFila onEditar={() => edicion.abrirEdicion(i)} onEliminar={() => edicion.pedirEliminar(i)} />
+            <AccionesFila onEditar={() => edicion.abrirEdicion(i)} onEliminar={() => edicion.pedirEliminar(i)}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Registrar movimiento de ${i.nombre}`}
+                title="Registrar ingreso o egreso de stock"
+                onClick={() => setAMover(i)}
+              >
+                <ArrowLeftRight />
+              </Button>
+            </AccionesFila>
           ),
         }]
       : []),
@@ -69,13 +86,14 @@ export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
     <>
       <EncabezadoPagina
         titulo="Insumos"
-        descripcion="Stock de insumos veterinarios. Abra un insumo para ver o registrar movimientos."
+        descripcion="Stock de insumos veterinarios. Para sumar o descontar stock use el botón de movimiento (⇄) de cada fila; el nombre abre su historial."
         acciones={puedeGestionar && <Button onClick={edicion.abrirAlta}><Plus /> Nuevo insumo</Button>}
       />
       <ListadoPaginado
         listado={listado}
         columnas={columnas}
         claveFila={(i) => i.id}
+        enlaceFila={(i) => `/insumos/${i.id}`}
         placeholderBusqueda="Buscar insumo"
         filtros={
           <FiltroSelect
@@ -97,6 +115,16 @@ export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
           onCerrar={edicion.cerrarFormulario}
           onGuardado={async () => {
             edicion.cerrarFormulario();
+            await listado.recargar();
+          }}
+        />
+      )}
+      {aMover && (
+        <FormularioMovimiento
+          insumo={aMover}
+          onCerrar={() => setAMover(null)}
+          onGuardado={async () => {
+            setAMover(null);
             await listado.recargar();
           }}
         />

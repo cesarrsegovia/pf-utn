@@ -81,6 +81,7 @@ export function GestionOperativos({ puedeGestionar }: { puedeGestionar: boolean 
         listado={listado}
         columnas={columnas}
         claveFila={(o) => o.id}
+        enlaceFila={(o) => `/operativos/${o.id}`}
         placeholderBusqueda="Buscar por lugar o zona"
         filtros={
           <>

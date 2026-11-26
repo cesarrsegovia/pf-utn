@@ -103,7 +103,7 @@ de ejecución: 30 vecinos en 6 zonas, 50 animales, 8 operativos realizados, 2 ca
 **de hoy** listo para iniciar y 3 futuros, insumos con consumo real y 18 avistamientos.
 **Ejecutarlo el mismo día de la demostración**: con datos de otro día no hay operativo "de hoy".
 Las gasas arrancan con 2 paquetes: el operativo de hoy **no se puede iniciar** hasta registrar
-un ingreso (Insumos → Gasas estériles → Registrar movimiento), lo que muestra el control de
+un ingreso (Insumos → botón de movimiento ⇄ de "Gasas estériles" → Ingreso), lo que muestra el control de
 insumos por procedimiento.
 
 | Rol | Email | Contraseña |

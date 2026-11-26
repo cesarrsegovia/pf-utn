@@ -136,6 +136,7 @@ export function PanelDashboard({ resumen }: { resumen: ResumenDashboard }) {
             columnas={COLUMNAS_OPERATIVOS}
             filas={resumen.proximos_operativos}
             claveFila={(o) => o.id}
+            enlaceFila={(o) => `/operativos/${o.id}`}
             integrada
             mensajeVacio="No hay operativos programados con cupo disponible"
           />
@@ -149,6 +150,7 @@ export function PanelDashboard({ resumen }: { resumen: ResumenDashboard }) {
             columnas={COLUMNAS_INSUMOS}
             filas={resumen.insumos_bajo_minimo.filas}
             claveFila={(i) => i.id}
+            enlaceFila={(i) => `/insumos/${i.id}`}
             integrada
             mensajeVacio="Todos los insumos están sobre el mínimo"
           />
