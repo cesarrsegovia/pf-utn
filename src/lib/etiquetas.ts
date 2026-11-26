@@ -36,6 +36,7 @@ export const ETIQUETAS_ESTADO_OPERATIVO: Record<EstadoOperativo, string> = {
   en_curso: "En curso",
   pausado: "Pausado",
   realizado: "Realizado",
+  suspendido: "Suspendido",
   cancelado: "Cancelado",
 };
 

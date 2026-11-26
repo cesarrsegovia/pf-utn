@@ -10,6 +10,8 @@ const TONOS_OPERATIVO: Record<EstadoOperativo, TonoEstado> = {
   en_curso: "alerta",
   pausado: "peligro",
   realizado: "exito",
+  // Terminado antes de tiempo: mismo tono de alerta que la pausa que suele precederlo.
+  suspendido: "peligro",
   cancelado: "neutro",
 };
 const TONOS_TURNO: Record<EstadoTurno, TonoEstado> = {

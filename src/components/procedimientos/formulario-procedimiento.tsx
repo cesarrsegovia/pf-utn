@@ -48,11 +48,14 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   const insumos = useFieldArray({ control, name: "insumos" });
   const tipo = useWatch({ control, name: "tipo" });
   const filas = useWatch({ control, name: "insumos" });
+  // Opciones con unidad y máximo por animal (misma clave SWR que la lista desplegable, una sola consulta).
   const { data: opciones } = useSWR<OpcionInsumo[]>("/api/insumos/opciones", obtenerJson);
   const idsMicrochip = opciones?.filter((opcion) => opcion.es_microchip).map((opcion) => opcion.id) ?? [];
+  // Fila que ya tiene el microchip (-1 si ninguna): las demás no pueden elegirlo (uno por animal).
   const filaMicrochip = filas.findIndex((fila) => idsMicrochip.includes(fila.insumo_id));
 
   // Precarga los insumos del consumo por procedimiento del tipo elegido; el veterinario puede ajustarlos.
+  // El microchip se quita si el tipo no incluye chipeo y, si lo incluye, se fija en 1.
   const { replace } = insumos;
   // Sin revalidar al volver el foco: una receta que cambia en el servidor no debe pisar lo ya editado.
   const { data: recetas } = useSWR<RecetasDto>("/api/insumos/receta", obtenerJson, { revalidateOnFocus: false });
@@ -70,6 +73,10 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   }, [recetas, tipo, replace]);
   const [porConfirmar, setPorConfirmar] = useState<DatosProcedimiento | null>(null);
 
+  /**
+   * Valida el máximo por animal de cada fila antes de pedir confirmación (el servidor lo vuelve
+   * a verificar). Marca la primera fila que lo supera; si todas cumplen, abre la confirmación.
+   */
   function prepararRegistro(datos: DatosProcedimiento) {
     for (const [indice, uso] of datos.insumos.entries()) {
       const opcion = opciones?.find(({ id }) => id === uso.insumo_id);

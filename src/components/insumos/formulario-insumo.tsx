@@ -74,6 +74,7 @@ export function FormularioInsumo({ insumo, onCerrar, onGuardado }: {
             <Input id="stock_minimo" type="number" step="0.01" min={0} {...register("stock_minimo", { valueAsNumber: true })} />
           </CampoFormulario>
         </div>
+        {/* Máximo por animal: vacío usa el predeterminado. El microchip no lo muestra (siempre es 1). */}
         {!esInsumoMicrochip(nombre) && (
           <CampoFormulario
             id="maximo_por_procedimiento"

@@ -1,5 +1,10 @@
 import type { Migracion } from "./index";
 
+/**
+ * Migración 0003: máximo por animal de cada insumo.
+ * Columna opcional: si queda en NULL, SIGCAN aplica el máximo predeterminado según nombre y
+ * unidad (ver `maximoInsumoPredeterminado`). Si se carga, debe ser mayor a 0.
+ */
 export const maximoPorProcedimiento: Migracion = {
   nombre: "0003-maximo-por-procedimiento",
   up: async (sequelize) => {

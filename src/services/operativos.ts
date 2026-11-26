@@ -118,9 +118,9 @@ function bloquearOperativo(id: number, transaction: Transaction): Promise<Operat
   return buscarPorId(Operativo, id, "El operativo no existe", { transaction, lock: transaction.LOCK.UPDATE });
 }
 
-/** Los operativos realizados o cancelados ya no admiten cambios. */
+/** Los operativos cerrados (realizados, suspendidos o cancelados) ya no admiten cambios. */
 function exigirVigente(operativo: Operativo, accion: string): void {
-  if (operativo.estado === "realizado" || operativo.estado === "cancelado") {
+  if (operativo.estado === "realizado" || operativo.estado === "suspendido" || operativo.estado === "cancelado") {
     throw new ReglaNegocioError(`No se puede ${accion} un operativo ${estadoEnTexto(operativo.estado)}`);
   }
 }
@@ -453,7 +453,7 @@ export async function cancelarOperativo(
  * - pausado: detiene un operativo en curso (sin procedimientos ni turnos nuevos).
  * - realizado: finaliza un operativo en curso o pausado; los turnos activos se cancelan
  *   con "No se presentó" (sin aviso, como hasta ahora).
- * - suspendido: termina antes de tiempo por falta de insumos. Queda realizado, los turnos
+ * - suspendido: termina antes de tiempo por falta de insumos. Queda suspendido, los turnos
  *   activos se cancelan con ese motivo y cada vecino con correo recibe el aviso.
  */
 export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOperativo): Promise<ResultadoCambioEstado> {
@@ -486,13 +486,13 @@ export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOpera
       return { turnosCancelados: 0 };
     }
 
-    // Finalizar o suspender: desde en curso o pausado; en ambos casos queda realizado.
+    // Finalizar o suspender: desde en curso o pausado; queda en el estado final elegido.
     if (operativo.estado !== "en_curso" && operativo.estado !== "pausado") {
       throw new ReglaNegocioError(
         `Solo se puede ${datos.estado === "realizado" ? "finalizar" : "suspender"} un operativo en curso o pausado`,
       );
     }
-    await operativo.update({ estado: "realizado" }, { transaction });
+    await operativo.update({ estado: datos.estado }, { transaction });
     if (datos.estado === "realizado") {
       const ids = await cancelarTurnosActivos(id, MOTIVOS_CANCELACION.noSePresento, transaction);
       return { turnosCancelados: ids.length };

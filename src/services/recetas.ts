@@ -21,6 +21,7 @@ export interface InsumoNecesarioDto {
   necesario: string;
   disponible: string;
   stock_minimo: string;
+  /** Stock en o por debajo del mínimo: impide iniciar o reanudar el operativo. */
   bajo_minimo: boolean;
   /** Lo que falta para cubrir lo necesario ("0.00" si alcanza). */
   faltante: string;
@@ -81,7 +82,12 @@ export async function consumoDeOperativo(operativoId: number, transaction?: Tran
   );
 }
 
-/** Compara un consumo con el stock actual: necesario, disponible y faltante de cada insumo (por nombre). */
+/**
+ * Compara un consumo con el stock actual: necesario, disponible, faltante y si está bajo el
+ * mínimo, ordenado por nombre. Con `bloquearStock` (dentro de una transacción) toma un bloqueo
+ * compartido de las filas, en orden de id para evitar interbloqueos, de modo que el stock
+ * verificado no cambie hasta confirmar el cambio de estado.
+ */
 export async function compararConStock(
   consumo: Map<number, number>,
   transaction?: Transaction,
@@ -103,7 +109,7 @@ export async function compararConStock(
       unidad: insumo.unidad,
       necesario: deCentesimos(necesario),
       disponible: deCentesimos(disponible),
-      stock_minimo: insumo.stock_minimo,
+      stock_minimo: deCentesimos(aCentesimos(insumo.stock_minimo)),
       bajo_minimo: disponible <= aCentesimos(insumo.stock_minimo),
       faltante: deCentesimos(Math.max(necesario - disponible, 0)),
     };
@@ -119,6 +125,8 @@ export async function insumosNecesariosOperativo(operativoId: number): Promise<I
 /**
  * Lanza un error de negocio (409) si el stock no cubre el consumo. `para` completa el mensaje:
  * «No hay insumos suficientes para iniciar el operativo: faltan 2,00 paquetes de Gasas estériles».
+ * Con `exigirSobreMinimo` (iniciar o reanudar un operativo) además exige que cada insumo
+ * supere su stock mínimo, y bloquea esas filas hasta el final de la transacción.
  */
 export async function exigirStockSuficiente(
   consumo: Map<number, number>,
@@ -128,17 +136,19 @@ export async function exigirStockSuficiente(
 ): Promise<void> {
   const insumos = await compararConStock(consumo, transaction, exigirSobreMinimo);
   const faltantes = insumos.filter((item) => aCentesimos(item.faltante) > 0);
+  // Al iniciar o reanudar tampoco se arranca con el inventario en el mínimo o por debajo.
+  const bajoMinimo = exigirSobreMinimo ? insumos.filter((item) => item.bajo_minimo) : [];
+  const detalleMinimo = bajoMinimo.map((item) =>
+    `${item.insumo} (disponible: ${formatearCantidad(item.disponible, item.unidad)}; mínimo: ${formatearCantidad(item.stock_minimo, item.unidad)})`,
+  ).join(", ");
+
   if (faltantes.length > 0) {
     const detalle = faltantes.map((item) => `${formatearCantidad(item.faltante, item.unidad)} de ${item.insumo}`).join(", ");
-    throw new ReglaNegocioError(`No hay insumos suficientes ${para}: faltan ${detalle}`);
+    // Ambas condiciones en un solo mensaje: reponer solo lo faltante no alcanza si queda en el mínimo.
+    const ademas = bajoMinimo.length > 0 ? `. Además, el stock debe superar el mínimo: ${detalleMinimo}` : "";
+    throw new ReglaNegocioError(`No hay insumos suficientes ${para}: faltan ${detalle}${ademas}`);
   }
-  if (exigirSobreMinimo) {
-    const bajoMinimo = insumos.filter((item) => item.bajo_minimo);
-    if (bajoMinimo.length > 0) {
-      const detalle = bajoMinimo.map((item) =>
-        `${item.insumo} (disponible: ${formatearCantidad(item.disponible, item.unidad)}; mínimo: ${formatearCantidad(item.stock_minimo, item.unidad)})`,
-      ).join(", ");
-      throw new ReglaNegocioError(`Reabastezca los insumos ${para}: ${detalle}. El stock debe superar el mínimo.`);
-    }
+  if (bajoMinimo.length > 0) {
+    throw new ReglaNegocioError(`Reabastezca los insumos ${para}: ${detalleMinimo}. El stock debe superar el mínimo.`);
   }
 }

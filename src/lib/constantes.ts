@@ -16,8 +16,11 @@ export type CondicionAnimal = (typeof CONDICIONES_ANIMAL)[number];
 export const TIPOS_PERSONAL = ["veterinario", "auxiliar"] as const;
 export type TipoPersonal = (typeof TIPOS_PERSONAL)[number];
 
-/** `pausado`: el operativo en curso se detuvo (por ejemplo, por falta de insumos) y puede reanudarse. */
-export const ESTADOS_OPERATIVO = ["programado", "en_curso", "pausado", "realizado", "cancelado"] as const;
+/**
+ * `pausado`: el operativo en curso se detuvo (por ejemplo, por falta de insumos) y puede reanudarse.
+ * `suspendido`: terminó antes de tiempo por falta de insumos (estado final, como realizado).
+ */
+export const ESTADOS_OPERATIVO = ["programado", "en_curso", "pausado", "realizado", "suspendido", "cancelado"] as const;
 export type EstadoOperativo = (typeof ESTADOS_OPERATIVO)[number];
 
 /** Se usa tanto para el tipo solicitado en un turno como para el procedimiento realizado. */

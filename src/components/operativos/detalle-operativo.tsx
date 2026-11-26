@@ -11,15 +11,14 @@ import { EncabezadoPagina } from "@/components/comunes/encabezado-pagina";
 import { ListadoTurnos } from "@/components/turnos/listado-turnos";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { llamarApi, obtenerJson } from "@/lib/cliente-api";
-import { formatearFecha } from "@/lib/fechas";
+import { formatearFecha, hoyLocal } from "@/lib/fechas";
 import { mensajeDeError } from "@/lib/formularios";
 import type { OperativoDetalleDto, ResultadoCambioEstado } from "@/services/operativos";
 import type { InsumoNecesarioDto } from "@/services/recetas";
 import { FormularioCancelarOperativo } from "./formulario-cancelar-operativo";
 import { FormularioOperativo } from "./formulario-operativo";
 import { esVigente, textoCupo } from "./gestion-operativos";
-import { AvisoFaltantes, faltantesDe } from "./insumos-operativo";
-import { formatearCantidad } from "@/lib/cantidades";
+import { AvisoFaltantes, bajoMinimoDe, faltantesDe } from "./insumos-operativo";
 import { PersonalOperativo } from "./personal-operativo";
 
 /** Acciones de cambio de estado del detalle (ver `cambiarEstadoOperativo`). */
@@ -32,12 +31,12 @@ function textosAccion(accion: AccionEstado, reanudar: boolean): { titulo: string
       return reanudar
         ? {
             titulo: "Reanudar operativo",
-            descripcion: "El operativo vuelve a estar en curso. Solo es posible si el stock alcanza para los turnos que quedan.",
+            descripcion: "El operativo vuelve a estar en curso. Solo es posible si el stock alcanza para los turnos que quedan y supera el mínimo.",
             confirmar: "Reanudar",
           }
         : {
             titulo: "Iniciar operativo",
-            descripcion: "El operativo pasará a estar en curso. Solo es posible el día programado y si el stock alcanza para sus turnos.",
+            descripcion: "El operativo pasará a estar en curso. Solo es posible el día programado y si el stock alcanza para sus turnos y supera el mínimo.",
             confirmar: "Iniciar",
           };
     case "pausado":
@@ -124,7 +123,9 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
   const reanudar = operativo.estado === "pausado";
   const enMarcha = operativo.estado === "en_curso" || operativo.estado === "pausado";
   const faltantes = faltantesDe(insumos);
-  const bajoMinimo = (insumos ?? []).filter((insumo) => insumo.bajo_minimo);
+  // El stock bajo el mínimo solo bloquea al iniciar o reanudar (programado o pausado).
+  const bajoMinimo = operativo.estado === "programado" || reanudar ? bajoMinimoDe(insumos) : [];
+  const avisarStock = faltantes.length > 0 || bajoMinimo.length > 0;
   const textos = accion ? textosAccion(accion, reanudar) : null;
 
   /** Ejecuta la acción confirmada en el diálogo. */
@@ -140,6 +141,7 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
       await actualizarOperativoYTurnos();
     } catch (error) {
       toast.error(mensajeDeError(error, "No se pudo cambiar el estado del operativo"));
+      // Cierra el diálogo y refresca el stock para que el aviso muestre por qué no se pudo.
       setAccion(null);
       await mutarInsumos();
     }
@@ -157,7 +159,8 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
             {puedeGestionar && vigente && (
               <Button variant="outline" onClick={() => setEditando(true)}><Pencil /> Editar</Button>
             )}
-            {puedeGestionar && operativo.estado === "programado" && (
+            {/* Iniciar: solo un operativo programado y el mismo día (la regla que valida el servidor). */}
+            {puedeGestionar && operativo.estado === "programado" && operativo.fecha === hoyLocal() && (
               <Button onClick={() => setAccion("en_curso")}><Play /> Iniciar</Button>
             )}
             {puedeGestionar && operativo.estado === "pausado" && (
@@ -185,35 +188,25 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
         )}
       </div>
 
-      {bajoMinimo.length > 0 && (operativo.estado === "programado" || reanudar) && (
-        <div role="alert" className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-          <p className="font-semibold">Hay insumos que necesitan reposición</p>
-          <p>Registrá un ingreso de stock en Insumos para superar el mínimo antes de {reanudar ? "reanudar" : "iniciar"}.</p>
-          <ul className="mt-1 list-disc pl-5">
-            {bajoMinimo.map((insumo) => (
-              <li key={insumo.insumo_id}>
-                {insumo.insumo}: {formatearCantidad(insumo.disponible, insumo.unidad)} disponibles ·
-                mínimo {formatearCantidad(insumo.stock_minimo, insumo.unidad)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Aviso de stock: antes de iniciar (informativo) o con el operativo en marcha (con acciones). */}
-      {faltantes.length > 0 && operativo.estado === "programado" && (
+      {/* Aviso único de stock (faltantes y bajo el mínimo): antes de iniciar (informativo)
+          o con el operativo en marcha (con acciones). */}
+      {avisarStock && operativo.estado === "programado" && (
         <AvisoFaltantes
-          titulo="Falta stock para iniciar este operativo."
-          detalle="Registre el ingreso de esos insumos antes de iniciarlo."
+          titulo={faltantes.length > 0 ? "Falta stock para iniciar este operativo." : "Hay insumos para reponer antes de iniciar."}
+          detalle="Registre el ingreso de esos insumos: para iniciarlo, el stock debe cubrir los turnos y superar el mínimo."
           faltantes={faltantes}
+          bajoMinimo={bajoMinimo}
         />
       )}
-      {faltantes.length > 0 && enMarcha && (
+      {avisarStock && enMarcha && (
         <AvisoFaltantes
           grave
-          titulo="No alcanzan los insumos para los turnos que quedan."
-          detalle={reanudar ? "Reponga el stock para reanudarlo o suspéndalo." : "Pause el operativo hasta reponer el stock o suspéndalo."}
+          titulo={faltantes.length > 0 ? "No alcanzan los insumos para los turnos que quedan." : "Hay insumos para reponer antes de reanudar."}
+          detalle={reanudar
+            ? "Reponga el stock (por encima del mínimo) para reanudarlo o suspéndalo."
+            : "Pause el operativo hasta reponer el stock o suspéndalo."}
           faltantes={faltantes}
+          bajoMinimo={bajoMinimo}
         >
           {puedeGestionar && operativo.estado === "en_curso" && (
             <Button variant="outline" onClick={() => setAccion("pausado")}><Pause /> Pausar</Button>

@@ -282,6 +282,13 @@ describe("estados con control de insumos (revisión docente)", () => {
     await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).resolves.toEqual({ turnosCancelados: 0 });
   });
 
+  it("si falta stock y además queda bajo el mínimo, el mensaje informa ambas condiciones", async () => {
+    const { operativo } = await operativoConReceta(0, 3);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).rejects.toThrow(
+      "faltan 1,00 paquetes de Gasas. Además, el stock debe superar el mínimo: Gasas",
+    );
+  });
+
   it("bloquea el inicio si el stock alcanza para los turnos pero está por debajo o justo en el mínimo", async () => {
     const { operativo, gasas, admin } = await operativoConReceta(2, 3);
     const iniciar = () => cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
@@ -328,7 +335,7 @@ describe("estados con control de insumos (revisión docente)", () => {
     expect(await cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).toEqual({ turnosCancelados: 1 });
     await turno.reload();
     expect([turno.estado, turno.motivo_cancelacion]).toEqual(["cancelado", MOTIVOS_CANCELACION.faltaInsumos]);
-    expect((await Operativo.findByPk(operativo.id))!.estado).toBe("realizado");
+    expect((await Operativo.findByPk(operativo.id))!.estado).toBe("suspendido");
     const avisos = await Notificacion.findAll({ where: { turno_id: turno.id } });
     expect(avisos.map((aviso) => aviso.tipo)).toEqual(["cancelacion"]);
     expect(avisos[0].mensaje).toContain(MOTIVOS_CANCELACION.faltaInsumos);

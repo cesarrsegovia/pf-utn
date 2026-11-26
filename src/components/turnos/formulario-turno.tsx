@@ -49,6 +49,20 @@ export function FormularioTurno({ operativoId, enCurso = false, onCerrar, onGuar
   });
   const { mutate } = useSWRConfig();
   const [nuevoAnimal, setNuevoAnimal] = useState(false);
+  // Con el operativo en curso, el horario sigue a la hora actual hasta que el usuario lo cambie a mano.
+  const [horarioEditado, setHorarioEditado] = useState(false);
+
+  /**
+   * Hora del turno sin turno previo: si no se editó, se toma la actual en cada momento clave
+   * (al volver del alta rápida y al guardar), porque cargar dueño y animal puede llevar más
+   * que la tolerancia del servidor y la hora precargada al abrir quedaría vencida.
+   */
+  function horarioVigente(horario: string): string {
+    if (!enCurso || horarioEditado) return horario;
+    const ahora = horaLocalActual();
+    setValue("horario", ahora);
+    return ahora;
+  }
 
   // El animal elegido define qué procedimientos se le pueden solicitar.
   const animalId = useWatch({ control, name: "animal_id" });
@@ -66,7 +80,7 @@ export function FormularioTurno({ operativoId, enCurso = false, onCerrar, onGuar
 
   async function guardar(datos: DatosSolicitarTurno) {
     try {
-      await llamarApi("/api/turnos", { metodo: "POST", cuerpo: datos });
+      await llamarApi("/api/turnos", { metodo: "POST", cuerpo: { ...datos, horario: horarioVigente(datos.horario) } });
       toast.success(
         enCurso ? "Turno confirmado: el animal ya puede ser atendido" : "Turno solicitado: queda pendiente de confirmación",
       );
@@ -79,6 +93,7 @@ export function FormularioTurno({ operativoId, enCurso = false, onCerrar, onGuar
   /** Alta rápida: el animal nuevo queda elegido en el formulario. */
   async function animalCreado(creado: AnimalDto) {
     setNuevoAnimal(false);
+    horarioVigente(getValues("horario"));
     await mutate(URL_ANIMALES);
     setValue("animal_id", creado.id, { shouldValidate: true });
   }
@@ -137,7 +152,11 @@ export function FormularioTurno({ operativoId, enCurso = false, onCerrar, onGuar
         </CampoFormulario>
         <div className="grid gap-4 sm:grid-cols-2">
           <CampoFormulario id="horario" etiqueta="Horario" error={errores.horario?.message}>
-            <Input id="horario" type="time" {...register("horario")} />
+            <Input
+              id="horario"
+              type="time"
+              {...register("horario", { onChange: () => setHorarioEditado(true) })}
+            />
           </CampoFormulario>
           <CampoFormulario id="tipo_solicitado" etiqueta="Procedimiento" error={errores.tipo_solicitado?.message}>
             <NativeSelect id="tipo_solicitado" className="w-full" {...register("tipo_solicitado")}>

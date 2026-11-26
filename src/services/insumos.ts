@@ -2,7 +2,7 @@ import { Op, type Transaction } from "sequelize";
 import { incluyeChipeo, type TipoMovimiento, type TipoProcedimiento } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import {
-  aCentesimos, deCentesimos, formatearCantidad, maximoInsumoPredeterminado, mensajeMaximoInsumo,
+  aCentesimos, cantidadOpcional, deCentesimos, formatearCantidad, maximoInsumoPredeterminado, mensajeMaximoInsumo,
 } from "@/lib/cantidades";
 import { Insumo, MovimientoInsumo, ProcedimientoInsumo, RecetaInsumo, sequelize } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
@@ -20,6 +20,7 @@ export interface InsumoDto {
   unidad: string;
   stock_actual: string;
   stock_minimo: string;
+  /** Máximo por animal configurado; `null` aplica el predeterminado (ver `maximoEfectivo`). */
   maximo_por_procedimiento: string | null;
   /** Alerta visual: stock actual en o por debajo del mínimo. */
   bajo_minimo: boolean;
@@ -47,7 +48,7 @@ function aDto(insumo: Insumo): InsumoDto {
     unidad: insumo.unidad,
     stock_actual: deCentesimos(aCentesimos(insumo.stock_actual)),
     stock_minimo: deCentesimos(aCentesimos(insumo.stock_minimo)),
-    maximo_por_procedimiento: insumo.maximo_por_procedimiento ?? null,
+    maximo_por_procedimiento: cantidadOpcional(insumo.maximo_por_procedimiento),
     bajo_minimo: aCentesimos(insumo.stock_actual) <= aCentesimos(insumo.stock_minimo),
   };
 }
@@ -67,12 +68,19 @@ export async function listarInsumos(parametros: ParametrosListadoInsumos): Promi
   return { filas: rows.map(aDto), total: count, pagina: parametros.pagina, tamanio: parametros.tamanio };
 }
 
+/** Opción de insumo para el formulario de procedimientos, con lo necesario para validar la cantidad. */
 export interface OpcionInsumo extends Opcion {
+  /** El microchip se limita a uno por animal y solo en procedimientos con chipeo. */
   es_microchip: boolean;
   unidad: string;
+  /** Máximo por animal ya resuelto (configurado o predeterminado). */
   maximo_por_procedimiento: number;
 }
 
+/**
+ * Máximo por animal que rige para un insumo: 1 si es el microchip; si no, el configurado
+ * en el insumo o, en su defecto, el predeterminado según nombre y unidad.
+ */
 function maximoEfectivo(insumo: Insumo): number {
   if (esInsumoMicrochip(insumo.nombre)) return 1;
   return insumo.maximo_por_procedimiento == null
@@ -146,6 +154,8 @@ export async function descontarPorProcedimiento(
     transaction,
   });
   const porId = new Map(insumos.map((insumo) => [insumo.id, insumo]));
+
+  // Microchip: solo en procedimientos con chipeo y exactamente uno por animal.
   const usosMicrochip = usos.filter(({ insumo_id }) => {
     const insumo = porId.get(insumo_id);
     return insumo && esInsumoMicrochip(insumo.nombre);
@@ -163,6 +173,7 @@ export async function descontarPorProcedimiento(
     if (!insumo) {
       throw new ValidacionError("Revise los datos ingresados", { insumos: "Uno de los insumos seleccionados no existe" });
     }
+    // Tope por animal: el error se asocia a la fila del formulario (`insumos.N.cantidad`).
     const maximo = maximoEfectivo(insumo);
     if (uso.cantidad > maximo) {
       const mensaje = mensajeMaximoInsumo(maximo, insumo.unidad);
@@ -204,9 +215,7 @@ export async function crearInsumo(datos: DatosCrearInsumo, usuarioId: number): P
         unidad: datos.unidad,
         stock_actual: deCentesimos(aCentesimos(datos.stock_inicial)),
         stock_minimo: deCentesimos(aCentesimos(datos.stock_minimo)),
-        maximo_por_procedimiento: datos.maximo_por_procedimiento == null
-          ? null
-          : deCentesimos(aCentesimos(datos.maximo_por_procedimiento)),
+        maximo_por_procedimiento: cantidadOpcional(datos.maximo_por_procedimiento),
       },
       { transaction },
     );
@@ -240,10 +249,9 @@ export async function actualizarInsumo(id: number, datos: DatosEditarInsumo): Pr
         nombre: datos.nombre,
         unidad: datos.unidad,
         stock_minimo: deCentesimos(aCentesimos(datos.stock_minimo)),
+        // Si el campo no viene (undefined) se conserva el valor; null lo vuelve al predeterminado.
         ...(datos.maximo_por_procedimiento !== undefined && {
-          maximo_por_procedimiento: datos.maximo_por_procedimiento === null
-            ? null
-            : deCentesimos(aCentesimos(datos.maximo_por_procedimiento)),
+          maximo_por_procedimiento: cantidadOpcional(datos.maximo_por_procedimiento),
         }),
       },
       { transaction },

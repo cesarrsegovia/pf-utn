@@ -126,7 +126,8 @@ async function procedimientosPorZona(parametros: Parametros): Promise<Procedimie
 /** Cumplimiento sobre los operativos del período cuya fecha ya pasó. */
 async function cumplimientoOperativos(parametros: Parametros): Promise<CumplimientoOperativos> {
   const [fila] = await consultar<{ realizados: string; cancelados: string; sin_cerrar: string }>(
-    `SELECT COUNT(*) FILTER (WHERE o.estado = 'realizado') AS realizados,
+    // Un operativo suspendido se llegó a realizar (terminó antes por falta de insumos): cuenta como realizado.
+    `SELECT COUNT(*) FILTER (WHERE o.estado IN ('realizado', 'suspendido')) AS realizados,
             COUNT(*) FILTER (WHERE o.estado = 'cancelado') AS cancelados,
             COUNT(*) FILTER (WHERE o.estado IN ('programado', 'en_curso', 'pausado')) AS sin_cerrar
        FROM operativo o

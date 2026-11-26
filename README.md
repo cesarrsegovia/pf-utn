@@ -89,6 +89,10 @@ matrículas existentes se convierten automáticamente (por ejemplo, `MV-1201` pa
 La migración `0003` agrega el máximo por animal, configurable en la edición del insumo. Si se
 deja vacío, SIGCAN aplica su límite de inventario predeterminado para la unidad registrada.
 
+La migración `0004` agrega el estado "Suspendido" de los operativos (antes un operativo
+suspendido por falta de insumos quedaba como "Realizado"); los ya suspendidos se reclasifican
+solos. En los reportes, un operativo suspendido cuenta como realizado.
+
 ## Ejecución en modo producción
 
 ```bash
