@@ -19,8 +19,9 @@ import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { incluyeChipeo, TIPOS_PROCEDIMIENTO, tipoIncluido } from "@/lib/constantes";
 import { ETIQUETAS_TIPO_PROCEDIMIENTO } from "@/lib/etiquetas";
 import { mostrarErrorFormulario } from "@/lib/formularios";
-import { insumosDeReceta, type RecetasDto } from "@/lib/recetas";
+import { esInsumoMicrochip, insumosDeReceta, type RecetasDto } from "@/lib/recetas";
 import { esquemaProcedimiento, type DatosProcedimiento } from "@/schemas/procedimientos";
+import type { OpcionInsumo } from "@/services/insumos";
 import type { TurnoDto } from "@/services/turnos";
 
 /**
@@ -33,7 +34,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   onCerrar: () => void;
   onGuardado: () => void;
 }) {
-  const { register, control, handleSubmit, setError, formState } = useForm<DatosProcedimiento>({
+  const { register, control, handleSubmit, setError, setValue, formState } = useForm<DatosProcedimiento>({
     resolver: zodResolver(esquemaProcedimiento),
     defaultValues: {
       turno_id: turno.id,
@@ -45,13 +46,26 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   });
   const insumos = useFieldArray({ control, name: "insumos" });
   const tipo = useWatch({ control, name: "tipo" });
+  const filas = useWatch({ control, name: "insumos" });
+  const { data: opciones } = useSWR<OpcionInsumo[]>("/api/insumos/opciones", obtenerJson);
+  const idsMicrochip = opciones?.filter((opcion) => opcion.es_microchip).map((opcion) => opcion.id) ?? [];
+  const filaMicrochip = filas.findIndex((fila) => idsMicrochip.includes(fila.insumo_id));
 
   // Precarga los insumos del consumo por procedimiento del tipo elegido; el veterinario puede ajustarlos.
   const { replace } = insumos;
   // Sin revalidar al volver el foco: una receta que cambia en el servidor no debe pisar lo ya editado.
   const { data: recetas } = useSWR<RecetasDto>("/api/insumos/receta", obtenerJson, { revalidateOnFocus: false });
   useEffect(() => {
-    if (recetas) replace(insumosDeReceta(recetas, tipo));
+    if (!recetas) return;
+    const ids = [...recetas.castracion, ...recetas.chipeo]
+      .filter((item) => esInsumoMicrochip(item.insumo))
+      .map((item) => item.insumo_id);
+    const precarga = insumosDeReceta(recetas, tipo);
+    const microchip = incluyeChipeo(tipo) ? precarga.find((fila) => ids.includes(fila.insumo_id)) : undefined;
+    replace([
+      ...precarga.filter((fila) => !ids.includes(fila.insumo_id)),
+      ...(microchip ? [{ ...microchip, cantidad: 1 }] : []),
+    ]);
   }, [recetas, tipo, replace]);
   const [porConfirmar, setPorConfirmar] = useState<DatosProcedimiento | null>(null);
 
@@ -106,7 +120,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Insumos usados</legend>
             <p className="text-xs text-muted-foreground">
-              Se precargan con el consumo por procedimiento. Ajuste las cantidades si usó otras.
+              Se precargan con el consumo por procedimiento. El chipeo admite un solo microchip por animal.
             </p>
             {insumos.fields.length === 0 && (
               <p className="text-sm text-muted-foreground">Sin insumos. Agregue los que se usaron.</p>
@@ -122,9 +136,17 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
                         id={`insumo-${indice}`}
                         url="/api/insumos/opciones"
                         valor={field.value}
-                        onCambiar={field.onChange}
+                        onCambiar={(id) => {
+                          field.onChange(id);
+                          if (id !== null && idsMicrochip.includes(id)) {
+                            setValue(`insumos.${indice}.cantidad`, 1, { shouldValidate: true });
+                          }
+                        }}
                         placeholder="Insumo…"
                         invalido={!!errores.insumos?.[indice]?.insumo_id}
+                        excluir={!incluyeChipeo(tipo) || (filaMicrochip >= 0 && filaMicrochip !== indice)
+                          ? idsMicrochip
+                          : undefined}
                       />
                     )}
                   />
@@ -139,6 +161,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
                     min={0}
                     aria-label="Cantidad"
                     placeholder="Cantidad"
+                    readOnly={idsMicrochip.includes(filas[indice]?.insumo_id)}
                     {...register(`insumos.${indice}.cantidad`, { valueAsNumber: true })}
                   />
                   {errores.insumos?.[indice]?.cantidad && (

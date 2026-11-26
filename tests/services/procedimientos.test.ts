@@ -107,6 +107,25 @@ describe("registro exitoso (F7)", () => {
 });
 
 describe("rollback total (F7)", () => {
+  it("rechaza varios microchips y descuenta uno al corregir el procedimiento", async () => {
+    const e = await escenario();
+    const admin = await adminSemilla();
+    const microchip = await crearInsumo(
+      { nombre: "Microchip", unidad: "unidades", stock_minimo: 1, stock_inicial: 80 },
+      admin.id,
+    );
+    const usos = [...e.datos.insumos, { insumo_id: microchip.id, cantidad: 63 }];
+    await expect(registrarProcedimiento({ ...e.datos, insumos: usos }, e.usuario.id)).rejects.toMatchObject({
+      campos: { insumos: "Solo se puede registrar un microchip por animal" },
+    });
+    await esperarSinCambios(e);
+    expect((await Insumo.findByPk(microchip.id))?.stock_actual).toBe("80.00");
+
+    usos[usos.length - 1].cantidad = 1;
+    await registrarProcedimiento({ ...e.datos, insumos: usos }, e.usuario.id);
+    expect((await Insumo.findByPk(microchip.id))?.stock_actual).toBe("79.00");
+  });
+
   it("stock insuficiente en el segundo insumo revierte también el primero", async () => {
     const e = await escenario();
     const datos = { ...e.datos, insumos: [{ insumo_id: e.ketamina.id, cantidad: 2 }, { insumo_id: e.sutura.id, cantidad: 50 }] };

@@ -159,7 +159,7 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
     );
 
     // 7) Insumos: stock, uso y egreso (lanza "Stock insuficiente de …" si no alcanza).
-    const insumos = await descontarPorProcedimiento(datos.insumos, procedimiento.id, usuarioId, transaction);
+    const insumos = await descontarPorProcedimiento(datos.insumos, procedimiento.id, datos.tipo, usuarioId, transaction);
 
     // 8) Animal: castrado y/o chip.
     await animal.update(

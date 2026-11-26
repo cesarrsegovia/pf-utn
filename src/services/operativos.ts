@@ -472,6 +472,7 @@ export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOpera
         await consumoDeOperativo(id, transaction),
         reanudar ? "para reanudar el operativo" : "para iniciar el operativo",
         transaction,
+        true,
       );
       await operativo.update({ estado: "en_curso" }, { transaction });
       return { turnosCancelados: 0 };

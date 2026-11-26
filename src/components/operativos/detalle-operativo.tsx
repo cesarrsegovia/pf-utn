@@ -19,6 +19,7 @@ import { FormularioCancelarOperativo } from "./formulario-cancelar-operativo";
 import { FormularioOperativo } from "./formulario-operativo";
 import { esVigente, textoCupo } from "./gestion-operativos";
 import { AvisoFaltantes, faltantesDe } from "./insumos-operativo";
+import { formatearCantidad } from "@/lib/cantidades";
 import { PersonalOperativo } from "./personal-operativo";
 
 /** Acciones de cambio de estado del detalle (ver `cambiarEstadoOperativo`). */
@@ -123,6 +124,7 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
   const reanudar = operativo.estado === "pausado";
   const enMarcha = operativo.estado === "en_curso" || operativo.estado === "pausado";
   const faltantes = faltantesDe(insumos);
+  const bajoMinimo = (insumos ?? []).filter((insumo) => insumo.bajo_minimo);
   const textos = accion ? textosAccion(accion, reanudar) : null;
 
   /** Ejecuta la acción confirmada en el diálogo. */
@@ -138,6 +140,8 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
       await actualizarOperativoYTurnos();
     } catch (error) {
       toast.error(mensajeDeError(error, "No se pudo cambiar el estado del operativo"));
+      setAccion(null);
+      await mutarInsumos();
     }
   }
 
@@ -180,6 +184,21 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
           <span className="text-sm text-muted-foreground">Motivo de cancelación: {operativo.motivo_cancelacion}</span>
         )}
       </div>
+
+      {bajoMinimo.length > 0 && (operativo.estado === "programado" || reanudar) && (
+        <div role="alert" className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <p className="font-semibold">Hay insumos que necesitan reposición</p>
+          <p>Registrá un ingreso de stock en Insumos para superar el mínimo antes de {reanudar ? "reanudar" : "iniciar"}.</p>
+          <ul className="mt-1 list-disc pl-5">
+            {bajoMinimo.map((insumo) => (
+              <li key={insumo.insumo_id}>
+                {insumo.insumo}: {formatearCantidad(insumo.disponible, insumo.unidad)} disponibles ·
+                mínimo {formatearCantidad(insumo.stock_minimo, insumo.unidad)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Aviso de stock: antes de iniciar (informativo) o con el operativo en marcha (con acciones). */}
       {faltantes.length > 0 && operativo.estado === "programado" && (

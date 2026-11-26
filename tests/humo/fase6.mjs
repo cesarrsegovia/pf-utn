@@ -5,7 +5,7 @@
  * día (bloqueo de inicio por falta de gasas, reposición, iniciar el operativo, registrar un procedimiento, finalizar), la notificación al vecino
  * de prueba de correo, la página 404 y los títulos de pestaña.
  * Uso (desde la raíz del proyecto): node tests/humo/fase6.mjs [url-base]
- * Resultado esperado: "Prueba de humo de la Fase 6: OK (30 verificaciones)".
+ * Resultado esperado: "Prueba de humo de la Fase 6: OK (34 verificaciones)".
  */
 try {
   process.loadEnvFile(".env");
@@ -118,9 +118,15 @@ verificar(
 r = await llamar("oper", "GET", "/api/insumos?busqueda=Gasas");
 const gasas = r.datos.filas[0];
 r = await llamar("oper", "POST", `/api/insumos/${gasas.id}/movimientos`, {
+  tipo: "ingreso", cantidad: 10, motivo: "Reposición parcial (prueba de humo)",
+});
+verificar("hay gasas para los turnos pero siguen por debajo del mínimo", r.estado === 201 && r.datos.stock_actual === "12.00", r);
+r = await llamar("oper", "POST", `/api/operativos/${operativoHoy}/estado`, { estado: "en_curso" });
+verificar("el mínimo bloquea el inicio aunque alcance para los turnos", r.estado === 409, r);
+r = await llamar("oper", "POST", `/api/insumos/${gasas.id}/movimientos`, {
   tipo: "ingreso", cantidad: 10, motivo: "Reposición (prueba de humo)",
 });
-verificar("ingreso de 10 paquetes de gasas", r.estado === 201 && r.datos.stock_actual === "12.00", r);
+verificar("la reposición deja las gasas por encima del mínimo", r.estado === 201 && r.datos.stock_actual === "22.00", r);
 r = await llamar("admin", "POST", `/api/operativos/${operativoHoy}/estado`, { estado: "en_curso" });
 verificar("inicio del operativo de hoy", r.estado === 200, r);
 r = await llamar("vet", "GET", "/api/procedimientos/turnos");
@@ -129,9 +135,19 @@ const turnoDoble = r.datos.turnos.find((turno) => turno.tipo_solicitado === "cas
 r = await llamar("oper", "GET", "/api/insumos/opciones");
 const ketamina = r.datos.find((opcion) => opcion.etiqueta.startsWith("Ketamina"));
 verificar("la ketamina figura entre los insumos disponibles", Boolean(ketamina), r.datos);
-r = await llamar("vet", "POST", "/api/procedimientos", {
+const microchip = r.datos.find((opcion) => opcion.es_microchip);
+verificar("el microchip figura entre los insumos", Boolean(microchip), r.datos);
+const procedimiento = {
   turno_id: turnoDoble.id, tipo: "castracion_y_chipeo", numero_chip_colocado: chip,
-  observaciones: "Prueba de humo de la Fase 6", insumos: [{ insumo_id: ketamina.id, cantidad: 2.5 }],
+  observaciones: "Prueba de humo de la Fase 6",
+};
+r = await llamar("vet", "POST", "/api/procedimientos", {
+  ...procedimiento, insumos: [{ insumo_id: microchip.id, cantidad: 63 }],
+});
+verificar("el servidor rechaza registrar 63 microchips para un animal", r.estado === 400, r);
+r = await llamar("vet", "POST", "/api/procedimientos", {
+  ...procedimiento,
+  insumos: [{ insumo_id: ketamina.id, cantidad: 2.5 }, { insumo_id: microchip.id, cantidad: 1 }],
 });
 verificar("registro del procedimiento (201)", r.estado === 201, r);
 r = await llamar("vet", "GET", `/api/insumos/${ketamina.id}`);

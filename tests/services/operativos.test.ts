@@ -261,10 +261,10 @@ describe("opciones para el formulario de turnos", () => {
 
 describe("estados con control de insumos (revisión docente)", () => {
   /** Operativo de hoy con un turno confirmado de castración; la receta pide 1 paquete de gasas. */
-  async function operativoConReceta(stockGasas: number) {
+  async function operativoConReceta(stockGasas: number, minimoGasas = 0) {
     const admin = await adminSemilla();
     const gasas = await crearInsumo(
-      { nombre: "Gasas", unidad: "paquetes", stock_minimo: 0, stock_inicial: stockGasas },
+      { nombre: "Gasas", unidad: "paquetes", stock_minimo: minimoGasas, stock_inicial: stockGasas },
       admin.id,
     );
     await reemplazarReceta("castracion", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
@@ -280,6 +280,17 @@ describe("estados con control de insumos (revisión docente)", () => {
     );
     await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 5, motivo: "Reposición" }, admin.id);
     await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).resolves.toEqual({ turnosCancelados: 0 });
+  });
+
+  it("bloquea el inicio si el stock alcanza para los turnos pero está por debajo o justo en el mínimo", async () => {
+    const { operativo, gasas, admin } = await operativoConReceta(2, 3);
+    const iniciar = () => cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await expect(iniciar()).rejects.toThrow("Reabastezca los insumos para iniciar el operativo: Gasas");
+    await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 1, motivo: "Reposición parcial" }, admin.id);
+    await expect(iniciar()).rejects.toThrow("El stock debe superar el mínimo");
+    expect((await Operativo.findByPk(operativo.id))?.estado).toBe("programado");
+    await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 1, motivo: "Reposición suficiente" }, admin.id);
+    await expect(iniciar()).resolves.toEqual({ turnosCancelados: 0 });
   });
 
   it("pausa y reanuda; reanudar también exige stock", async () => {

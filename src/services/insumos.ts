@@ -1,9 +1,10 @@
 import { Op, type Transaction } from "sequelize";
-import type { TipoMovimiento } from "@/lib/constantes";
+import { incluyeChipeo, type TipoMovimiento, type TipoProcedimiento } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import { aCentesimos, deCentesimos, formatearCantidad } from "@/lib/cantidades";
 import { Insumo, MovimientoInsumo, ProcedimientoInsumo, RecetaInsumo, sequelize } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
+import { esInsumoMicrochip } from "@/lib/recetas";
 import type { Opcion, ParametrosListado, ResultadoPaginado } from "@/schemas/comun";
 import type {
   DatosCrearInsumo, DatosEditarInsumo, DatosMovimiento, ParametrosListadoInsumos,
@@ -62,11 +63,15 @@ export async function listarInsumos(parametros: ParametrosListadoInsumos): Promi
   return { filas: rows.map(aDto), total: count, pagina: parametros.pagina, tamanio: parametros.tamanio };
 }
 
+export interface OpcionInsumo extends Opcion {
+  es_microchip: boolean;
+}
+
 /**
  * Insumos para las listas desplegables: con stock disponible (formulario de procedimientos, F7)
  * o todos (`todos`), para cargar el consumo por procedimiento aunque hoy no haya stock.
  */
-export async function opcionesInsumos(todos = false): Promise<Opcion[]> {
+export async function opcionesInsumos(todos = false): Promise<OpcionInsumo[]> {
   const insumos = await Insumo.findAll({
     where: todos ? {} : { stock_actual: { [Op.gt]: 0 } },
     order: [["nombre", "ASC"]],
@@ -74,6 +79,7 @@ export async function opcionesInsumos(todos = false): Promise<Opcion[]> {
   return insumos.map((insumo) => ({
     id: insumo.id,
     etiqueta: `${insumo.nombre} (disponible: ${formatearCantidad(insumo.stock_actual, insumo.unidad)})`,
+    es_microchip: esInsumoMicrochip(insumo.nombre),
   }));
 }
 
@@ -113,6 +119,7 @@ export async function ajustarStock(
 export async function descontarPorProcedimiento(
   usos: Array<{ insumo_id: number; cantidad: number }>,
   procedimientoId: number,
+  tipoProcedimiento: TipoProcedimiento,
   usuarioId: number,
   transaction: Transaction,
 ): Promise<string[]> {
@@ -124,6 +131,16 @@ export async function descontarPorProcedimiento(
     transaction,
   });
   const porId = new Map(insumos.map((insumo) => [insumo.id, insumo]));
+  const usosMicrochip = usos.filter(({ insumo_id }) => {
+    const insumo = porId.get(insumo_id);
+    return insumo && esInsumoMicrochip(insumo.nombre);
+  });
+  if (usosMicrochip.length > 0 && !incluyeChipeo(tipoProcedimiento)) {
+    throw new ValidacionError("Revise los datos ingresados", { insumos: "El microchip solo se usa en un chipeo" });
+  }
+  if (usosMicrochip.length > 1 || usosMicrochip.some(({ cantidad }) => cantidad !== 1)) {
+    throw new ValidacionError("Revise los datos ingresados", { insumos: "Solo se puede registrar un microchip por animal" });
+  }
 
   const detalle: string[] = [];
   for (const uso of usos) {

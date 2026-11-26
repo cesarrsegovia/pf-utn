@@ -19,6 +19,11 @@ export interface ItemRecetaDto {
 /** Recetas de los procedimientos simples (castración y chipeo). */
 export type RecetasDto = Record<TipoReceta, ItemRecetaDto[]>;
 
+/** Reconoce el microchip por su nombre en el catálogo de insumos. */
+export function esInsumoMicrochip(nombre: string): boolean {
+  return /^(?:micro[ -]?)?chips?\b/i.test(nombre.trim());
+}
+
 /** Consumo de un tipo de procedimiento: suma de las recetas de sus componentes. */
 export function consumoDe(recetas: RecetasDto, tipo: TipoProcedimiento): Map<number, number> {
   const consumo = new Map<number, number>();

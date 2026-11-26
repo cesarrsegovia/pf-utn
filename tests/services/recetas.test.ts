@@ -67,8 +67,8 @@ describe("insumos necesarios de un operativo", () => {
     await combinado.update({ tipo_solicitado: "castracion_y_chipeo" });
 
     expect(await insumosNecesariosOperativo(operativo.id)).toEqual([
-      { insumo_id: gasas.id, insumo: "Gasas", unidad: "paquetes", necesario: "4.00", disponible: "3.00", faltante: "1.00" },
-      { insumo_id: guantes.id, insumo: "Guantes", unidad: "pares", necesario: "5.00", disponible: "10.00", faltante: "0.00" },
+      { insumo_id: gasas.id, insumo: "Gasas", unidad: "paquetes", necesario: "4.00", disponible: "3.00", faltante: "1.00", stock_minimo: "1.00", bajo_minimo: false },
+      { insumo_id: guantes.id, insumo: "Guantes", unidad: "pares", necesario: "5.00", disponible: "10.00", faltante: "0.00", stock_minimo: "1.00", bajo_minimo: false },
     ]);
     await expect(
       exigirStockSuficiente(await consumoDeOperativo(operativo.id), "para iniciar el operativo"),
