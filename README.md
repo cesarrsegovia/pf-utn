@@ -86,6 +86,9 @@ La migración `0002` (mejoras posteriores a la revisión docente) agrega el cons
 procedimiento, el estado "Pausado" de los operativos y el formato de matrícula `MP-####`; las
 matrículas existentes se convierten automáticamente (por ejemplo, `MV-1201` pasa a `MP-1201`).
 
+La migración `0003` agrega el máximo por animal, configurable en la edición del insumo. Si se
+deja vacío, SIGCAN aplica su límite de inventario predeterminado para la unidad registrada.
+
 ## Ejecución en modo producción
 
 ```bash

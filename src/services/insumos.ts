@@ -1,7 +1,9 @@
 import { Op, type Transaction } from "sequelize";
 import { incluyeChipeo, type TipoMovimiento, type TipoProcedimiento } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
-import { aCentesimos, deCentesimos, formatearCantidad } from "@/lib/cantidades";
+import {
+  aCentesimos, deCentesimos, formatearCantidad, maximoInsumoPredeterminado, mensajeMaximoInsumo,
+} from "@/lib/cantidades";
 import { Insumo, MovimientoInsumo, ProcedimientoInsumo, RecetaInsumo, sequelize } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
 import { esInsumoMicrochip } from "@/lib/recetas";
@@ -18,6 +20,7 @@ export interface InsumoDto {
   unidad: string;
   stock_actual: string;
   stock_minimo: string;
+  maximo_por_procedimiento: string | null;
   /** Alerta visual: stock actual en o por debajo del mínimo. */
   bajo_minimo: boolean;
 }
@@ -44,6 +47,7 @@ function aDto(insumo: Insumo): InsumoDto {
     unidad: insumo.unidad,
     stock_actual: deCentesimos(aCentesimos(insumo.stock_actual)),
     stock_minimo: deCentesimos(aCentesimos(insumo.stock_minimo)),
+    maximo_por_procedimiento: insumo.maximo_por_procedimiento ?? null,
     bajo_minimo: aCentesimos(insumo.stock_actual) <= aCentesimos(insumo.stock_minimo),
   };
 }
@@ -65,6 +69,15 @@ export async function listarInsumos(parametros: ParametrosListadoInsumos): Promi
 
 export interface OpcionInsumo extends Opcion {
   es_microchip: boolean;
+  unidad: string;
+  maximo_por_procedimiento: number;
+}
+
+function maximoEfectivo(insumo: Insumo): number {
+  if (esInsumoMicrochip(insumo.nombre)) return 1;
+  return insumo.maximo_por_procedimiento == null
+    ? maximoInsumoPredeterminado(insumo.nombre, insumo.unidad)
+    : Number(insumo.maximo_por_procedimiento);
 }
 
 /**
@@ -80,6 +93,8 @@ export async function opcionesInsumos(todos = false): Promise<OpcionInsumo[]> {
     id: insumo.id,
     etiqueta: `${insumo.nombre} (disponible: ${formatearCantidad(insumo.stock_actual, insumo.unidad)})`,
     es_microchip: esInsumoMicrochip(insumo.nombre),
+    unidad: insumo.unidad,
+    maximo_por_procedimiento: maximoEfectivo(insumo),
   }));
 }
 
@@ -143,10 +158,15 @@ export async function descontarPorProcedimiento(
   }
 
   const detalle: string[] = [];
-  for (const uso of usos) {
+  for (const [indice, uso] of usos.entries()) {
     const insumo = porId.get(uso.insumo_id);
     if (!insumo) {
       throw new ValidacionError("Revise los datos ingresados", { insumos: "Uno de los insumos seleccionados no existe" });
+    }
+    const maximo = maximoEfectivo(insumo);
+    if (uso.cantidad > maximo) {
+      const mensaje = mensajeMaximoInsumo(maximo, insumo.unidad);
+      throw new ValidacionError(`${insumo.nombre}. ${mensaje}`, { [`insumos.${indice}.cantidad`]: mensaje });
     }
     // Lanza "Stock insuficiente de …" si el egreso supera el disponible.
     await ajustarStock(insumo, "egreso", uso.cantidad, transaction);
@@ -184,6 +204,9 @@ export async function crearInsumo(datos: DatosCrearInsumo, usuarioId: number): P
         unidad: datos.unidad,
         stock_actual: deCentesimos(aCentesimos(datos.stock_inicial)),
         stock_minimo: deCentesimos(aCentesimos(datos.stock_minimo)),
+        maximo_por_procedimiento: datos.maximo_por_procedimiento == null
+          ? null
+          : deCentesimos(aCentesimos(datos.maximo_por_procedimiento)),
       },
       { transaction },
     );
@@ -203,7 +226,7 @@ export async function crearInsumo(datos: DatosCrearInsumo, usuarioId: number): P
   });
 }
 
-/** Modificación de nombre, unidad y stock mínimo (el stock actual solo cambia por movimientos). */
+/** Modificación de la configuración (el stock actual solo cambia por movimientos). */
 export async function actualizarInsumo(id: number, datos: DatosEditarInsumo): Promise<InsumoDto> {
   return sequelize.transaction(async (transaction) => {
     const insumo = await buscarPorId(Insumo, id, "El insumo no existe", { transaction });
@@ -213,7 +236,16 @@ export async function actualizarInsumo(id: number, datos: DatosEditarInsumo): Pr
       transaction,
     });
     await insumo.update(
-      { nombre: datos.nombre, unidad: datos.unidad, stock_minimo: deCentesimos(aCentesimos(datos.stock_minimo)) },
+      {
+        nombre: datos.nombre,
+        unidad: datos.unidad,
+        stock_minimo: deCentesimos(aCentesimos(datos.stock_minimo)),
+        ...(datos.maximo_por_procedimiento !== undefined && {
+          maximo_por_procedimiento: datos.maximo_por_procedimiento === null
+            ? null
+            : deCentesimos(aCentesimos(datos.maximo_por_procedimiento)),
+        }),
+      },
       { transaction },
     );
     return aDto(insumo);

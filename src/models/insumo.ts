@@ -13,6 +13,7 @@ export class Insumo extends Model<InferAttributes<Insumo>, InferCreationAttribut
   declare unidad: string;
   declare stock_actual: CreationOptional<string>;
   declare stock_minimo: CreationOptional<string>;
+  declare maximo_por_procedimiento: string | null;
 
   declare movimientos?: NonAttribute<MovimientoInsumo[]>;
 }
@@ -24,6 +25,7 @@ Insumo.init(
     unidad: { type: DataTypes.STRING(20), allowNull: false },
     stock_actual: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: "0" },
     stock_minimo: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: "0" },
+    maximo_por_procedimiento: { type: DataTypes.DECIMAL(10, 2), allowNull: true },
   },
   // modelName explícito: el minificado de producción renombra las clases y haría colisionar los modelos.
   { sequelize, modelName: "Insumo", tableName: "insumo" },

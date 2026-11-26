@@ -137,6 +137,8 @@ const ketamina = r.datos.find((opcion) => opcion.etiqueta.startsWith("Ketamina")
 verificar("la ketamina figura entre los insumos disponibles", Boolean(ketamina), r.datos);
 const microchip = r.datos.find((opcion) => opcion.es_microchip);
 verificar("el microchip figura entre los insumos", Boolean(microchip), r.datos);
+const guantes = r.datos.find((opcion) => opcion.etiqueta.startsWith("Guantes"));
+verificar("los guantes informan el máximo de 3 pares", guantes?.maximo_por_procedimiento === 3 && guantes.unidad === "pares", r.datos);
 const procedimiento = {
   turno_id: turnoDoble.id, tipo: "castracion_y_chipeo", numero_chip_colocado: chip,
   observaciones: "Prueba de humo de la Fase 6",
@@ -145,6 +147,13 @@ r = await llamar("vet", "POST", "/api/procedimientos", {
   ...procedimiento, insumos: [{ insumo_id: microchip.id, cantidad: 63 }],
 });
 verificar("el servidor rechaza registrar 63 microchips para un animal", r.estado === 400, r);
+const antesGuantes = (await llamar("vet", "GET", `/api/insumos/${guantes.id}`)).datos.stock_actual;
+r = await llamar("vet", "POST", "/api/procedimientos", {
+  ...procedimiento, insumos: [{ insumo_id: guantes.id, cantidad: 1000 }],
+});
+verificar("el servidor rechaza mil pares de guantes por animal", r.estado === 400 && r.datos?.error?.campos?.["insumos.0.cantidad"]?.includes("3 pares"), r);
+r = await llamar("vet", "GET", `/api/insumos/${guantes.id}`);
+verificar("el consumo rechazado conserva el stock de guantes", r.datos.stock_actual === antesGuantes, r);
 r = await llamar("vet", "POST", "/api/procedimientos", {
   ...procedimiento,
   insumos: [{ insumo_id: ketamina.id, cantidad: 2.5 }, { insumo_id: microchip.id, cantidad: 1 }],

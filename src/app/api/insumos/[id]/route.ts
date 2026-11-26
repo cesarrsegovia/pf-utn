@@ -10,7 +10,7 @@ export const GET = manejarApi<ContextoId>(async (_request, { params }) => {
   return NextResponse.json(await obtenerInsumo(await leerId(params)));
 });
 
-/** PUT /api/insumos/:id — nombre, unidad y stock mínimo (el stock cambia solo por movimientos). */
+/** PUT /api/insumos/:id — configuración del insumo (el stock cambia solo por movimientos). */
 export const PUT = manejarApi<ContextoId>(async (request, { params }) => {
   await requerirSesion("insumos:gestionar");
   const id = await leerId(params);

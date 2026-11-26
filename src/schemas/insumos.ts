@@ -6,6 +6,7 @@ const camposInsumo = {
   nombre: textoRequerido(80),
   unidad: textoRequerido(20),
   stock_minimo: cantidadNoNegativa,
+  maximo_por_procedimiento: cantidadPositiva.nullish(),
 };
 
 /** Alta: el stock inicial se registra como un movimiento de ingreso. */

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { InputChip } from "@/components/comunes/input-chip";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { mensajeMaximoInsumo } from "@/lib/cantidades";
 import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { incluyeChipeo, TIPOS_PROCEDIMIENTO, tipoIncluido } from "@/lib/constantes";
 import { ETIQUETAS_TIPO_PROCEDIMIENTO } from "@/lib/etiquetas";
@@ -69,6 +70,18 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   }, [recetas, tipo, replace]);
   const [porConfirmar, setPorConfirmar] = useState<DatosProcedimiento | null>(null);
 
+  function prepararRegistro(datos: DatosProcedimiento) {
+    for (const [indice, uso] of datos.insumos.entries()) {
+      const opcion = opciones?.find(({ id }) => id === uso.insumo_id);
+      if (opcion && uso.cantidad > opcion.maximo_por_procedimiento) {
+        const message = mensajeMaximoInsumo(opcion.maximo_por_procedimiento, opcion.unidad);
+        setError(`insumos.${indice}.cantidad`, { message }, { shouldFocus: true });
+        return;
+      }
+    }
+    setPorConfirmar(datos);
+  }
+
   /** Envía los datos ya validados y confirmados. */
   async function registrar() {
     if (!porConfirmar) return;
@@ -98,7 +111,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
       >
         <form
           id="formulario-procedimiento"
-          onSubmit={handleSubmit((datos) => setPorConfirmar(datos))}
+          onSubmit={handleSubmit(prepararRegistro)}
           className="grid gap-4"
           noValidate
         >
@@ -125,61 +138,72 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
             {insumos.fields.length === 0 && (
               <p className="text-sm text-muted-foreground">Sin insumos. Agregue los que se usaron.</p>
             )}
-            {insumos.fields.map((campo, indice) => (
-              <div key={campo.id} className="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-start gap-2">
-                <div className="grid gap-1">
-                  <Controller
-                    control={control}
-                    name={`insumos.${indice}.insumo_id`}
-                    render={({ field }) => (
-                      <SelectOpciones
-                        id={`insumo-${indice}`}
-                        url="/api/insumos/opciones"
-                        valor={field.value}
-                        onCambiar={(id) => {
-                          field.onChange(id);
-                          if (id !== null && idsMicrochip.includes(id)) {
-                            setValue(`insumos.${indice}.cantidad`, 1, { shouldValidate: true });
-                          }
-                        }}
-                        placeholder="Insumo…"
-                        invalido={!!errores.insumos?.[indice]?.insumo_id}
-                        excluir={!incluyeChipeo(tipo) || (filaMicrochip >= 0 && filaMicrochip !== indice)
-                          ? idsMicrochip
-                          : undefined}
-                      />
+            {insumos.fields.map((campo, indice) => {
+              const opcion = opciones?.find(({ id }) => id === filas[indice]?.insumo_id);
+              const maximo = opcion?.maximo_por_procedimiento;
+              return (
+                <div key={campo.id} className="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-start gap-2">
+                  <div className="grid gap-1">
+                    <Controller
+                      control={control}
+                      name={`insumos.${indice}.insumo_id`}
+                      render={({ field }) => (
+                        <SelectOpciones
+                          id={`insumo-${indice}`}
+                          url="/api/insumos/opciones"
+                          valor={field.value}
+                          onCambiar={(id) => {
+                            field.onChange(id);
+                            if (id !== null && idsMicrochip.includes(id)) {
+                              setValue(`insumos.${indice}.cantidad`, 1, { shouldValidate: true });
+                            }
+                          }}
+                          placeholder="Insumo…"
+                          invalido={!!errores.insumos?.[indice]?.insumo_id}
+                          excluir={!incluyeChipeo(tipo) || (filaMicrochip >= 0 && filaMicrochip !== indice)
+                            ? idsMicrochip
+                            : undefined}
+                        />
+                      )}
+                    />
+                    {errores.insumos?.[indice]?.insumo_id && (
+                      <p className="text-sm text-destructive" role="alert">{errores.insumos[indice]?.insumo_id?.message}</p>
                     )}
-                  />
-                  {errores.insumos?.[indice]?.insumo_id && (
-                    <p className="text-sm text-destructive" role="alert">{errores.insumos[indice]?.insumo_id?.message}</p>
-                  )}
+                  </div>
+                  <div className="grid gap-1">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min={0.01}
+                      max={maximo}
+                      aria-label="Cantidad"
+                      aria-describedby={opcion ? `maximo-insumo-${indice}` : undefined}
+                      placeholder="Cantidad"
+                      readOnly={opcion?.es_microchip}
+                      {...register(`insumos.${indice}.cantidad`, { valueAsNumber: true })}
+                    />
+                    {opcion && (
+                      <span id={`maximo-insumo-${indice}`} className="text-xs text-muted-foreground">
+                        Máx. {maximo?.toLocaleString("es-AR")} {opcion.es_microchip ? "microchip" : opcion.unidad}
+                      </span>
+                    )}
+                    {errores.insumos?.[indice]?.cantidad && (
+                      <p className="text-sm text-destructive" role="alert">{errores.insumos[indice]?.cantidad?.message}</p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Quitar insumo"
+                    title="Quitar insumo"
+                    onClick={() => insumos.remove(indice)}
+                  >
+                    <Trash2 />
+                  </Button>
                 </div>
-                <div className="grid gap-1">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    aria-label="Cantidad"
-                    placeholder="Cantidad"
-                    readOnly={idsMicrochip.includes(filas[indice]?.insumo_id)}
-                    {...register(`insumos.${indice}.cantidad`, { valueAsNumber: true })}
-                  />
-                  {errores.insumos?.[indice]?.cantidad && (
-                    <p className="text-sm text-destructive" role="alert">{errores.insumos[indice]?.cantidad?.message}</p>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Quitar insumo"
-                  title="Quitar insumo"
-                  onClick={() => insumos.remove(indice)}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-            ))}
+              );
+            })}
             {(errores.insumos?.message ?? errores.insumos?.root?.message) && (
               <p className="text-sm text-destructive" role="alert">
                 {errores.insumos?.message ?? errores.insumos?.root?.message}

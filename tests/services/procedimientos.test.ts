@@ -4,7 +4,7 @@ import {
   ProcedimientoInsumo, sequelize, Turno,
 } from "@/lib/db";
 import type { DatosProcedimiento } from "@/schemas/procedimientos";
-import { crearInsumo } from "@/services/insumos";
+import { actualizarInsumo, crearInsumo, opcionesInsumos } from "@/services/insumos";
 import { registrarProcedimiento, turnosParaAtender } from "@/services/procedimientos";
 import { reemplazarReceta } from "@/services/recetas";
 import { reiniciarDatos } from "../helpers/bd";
@@ -128,11 +128,35 @@ describe("rollback total (F7)", () => {
 
   it("stock insuficiente en el segundo insumo revierte también el primero", async () => {
     const e = await escenario();
-    const datos = { ...e.datos, insumos: [{ insumo_id: e.ketamina.id, cantidad: 2 }, { insumo_id: e.sutura.id, cantidad: 50 }] };
+    const datos = { ...e.datos, insumos: [{ insumo_id: e.sutura.id, cantidad: 2 }, { insumo_id: e.ketamina.id, cantidad: 12 }] };
     await expect(registrarProcedimiento(datos, e.usuario.id)).rejects.toThrow(
-      "Stock insuficiente de Sutura: disponible 5,00 u, requerido 50,00 u",
+      "Stock insuficiente de Ketamina: disponible 10,00 ml, requerido 12,00 ml",
     );
     await esperarSinCambios(e);
+  });
+
+  it("aplica los topes de inventario por insumo y usa el máximo configurado", async () => {
+    const e = await escenario();
+    const admin = await adminSemilla();
+    const guantes = await crearInsumo({ nombre: "Guantes", unidad: "pares", stock_minimo: 1, stock_inicial: 1000 }, admin.id);
+    const gasas = await crearInsumo({ nombre: "Gasas", unidad: "paquetes", stock_minimo: 1, stock_inicial: 1000 }, admin.id);
+    for (const [insumo, cantidad, mensaje] of [
+      [guantes, 1000, "El máximo por animal es 3 pares"],
+      [gasas, 5.01, "El máximo por animal es 5 paquetes"],
+    ] as const) {
+      const insumos = [...e.datos.insumos, { insumo_id: insumo.id, cantidad }];
+      await expect(registrarProcedimiento({ ...e.datos, insumos }, e.usuario.id)).rejects.toMatchObject({
+        campos: { "insumos.2.cantidad": mensaje },
+      });
+      await esperarSinCambios(e);
+      expect((await Insumo.findByPk(insumo.id))?.stock_actual).toBe("1000.00");
+    }
+
+    await actualizarInsumo(guantes.id, { nombre: guantes.nombre, unidad: guantes.unidad, stock_minimo: 1, maximo_por_procedimiento: 4 });
+    expect((await opcionesInsumos()).find(({ id }) => id === guantes.id)?.maximo_por_procedimiento).toBe(4);
+    const insumos = [...e.datos.insumos, { insumo_id: guantes.id, cantidad: 4 }];
+    await registrarProcedimiento({ ...e.datos, insumos }, e.usuario.id);
+    expect((await Insumo.findByPk(guantes.id))?.stock_actual).toBe("996.00");
   });
 
   it("un chip ya registrado en otro animal revierte todo", async () => {
