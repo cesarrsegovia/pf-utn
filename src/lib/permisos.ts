@@ -11,7 +11,7 @@ export const ACCIONES = [
   "turnos:ver", "turnos:gestionar",
   "operativos:ver", "operativos:gestionar", "operativos:cancelar",
   "personal:ver", "personal:gestionar",
-  "insumos:ver", "insumos:gestionar",
+  "insumos:ver", "insumos:gestionar", "insumos:receta",
   "procedimientos:registrar",
   "historial:ver",
   "avistamientos:ver", "avistamientos:gestionar",

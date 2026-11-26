@@ -34,7 +34,7 @@ describe("modelos y asociaciones", () => {
         { transaction },
       );
       const veterinario = await Veterinario.create(
-        { tipo: "veterinario", nombre: "Luis", apellido: "Gómez", matricula: "MV-0001" },
+        { tipo: "veterinario", nombre: "Luis", apellido: "Gómez", matricula: "MP-0001" },
         { transaction },
       );
       await OperativoVeterinario.create({ operativo_id: operativo.id, veterinario_id: veterinario.id }, { transaction });
@@ -42,7 +42,7 @@ describe("modelos y asociaciones", () => {
       const conPersonal = await Operativo.findByPk(operativo.id, { include: ["personal"], transaction });
 
       expect(conPersonal?.estado).toBe("programado");
-      expect(conPersonal?.personal?.map((persona) => persona.matricula)).toEqual(["MV-0001"]);
+      expect(conPersonal?.personal?.map((persona) => persona.matricula)).toEqual(["MP-0001"]);
     });
   });
 

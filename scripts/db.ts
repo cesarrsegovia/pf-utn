@@ -6,8 +6,12 @@
  *   npm run db:reset:test    igual que reset, pero sobre la base de test
  *   npm run db:demo          borra todo, migra, siembra y carga los datos de demostración
  *   npm run db:demo:test     igual que demo, pero sobre la base de test (prueba de humo de la Fase 6)
+ *   npm run db:detener       detiene el PostgreSQL embebido (si quedó en ejecución tras un cierre abrupto)
+ *
+ * Cada comando levanta el PostgreSQL embebido si no hay un servidor en ejecución (ver base-embebida.ts).
  */
 import { loadEnvConfig } from "@next/env";
+import { asegurarBase, detenerBaseEmbebida } from "./base-embebida";
 
 const [comando, ...opciones] = process.argv.slice(2);
 
@@ -20,6 +24,16 @@ if (opciones.includes("--test")) {
 loadEnvConfig(process.cwd());
 
 async function main() {
+  // "detener" no necesita conexión: se atiende antes de asegurar la base.
+  if (comando === "detener") {
+    await detenerBaseEmbebida();
+    console.log("PostgreSQL embebido detenido");
+    return;
+  }
+
+  // PostgreSQL disponible antes de conectar: usa el que esté en ejecución o levanta el embebido.
+  const base = await asegurarBase();
+
   // Importación dinámica: la conexión debe crearse después de cargar las variables de entorno.
   const { sequelize } = await import("@/lib/db");
   const { crearMigrador } = await import("../db/migrador");
@@ -59,11 +73,13 @@ async function main() {
         break;
       }
       default:
-        console.error("Comando desconocido. Usar: migrar | seed | reset | demo [--test]");
+        console.error("Comando desconocido. Usar: migrar | seed | reset | demo [--test] | detener");
         process.exitCode = 1;
     }
   } finally {
     await sequelize.close();
+    // Si la base se levantó solo para este comando, se detiene al terminar.
+    await base.detener();
   }
 }
 

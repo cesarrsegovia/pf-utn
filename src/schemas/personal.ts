@@ -1,4 +1,4 @@
-import { TIPOS_PERSONAL } from "@/lib/constantes";
+import { FORMATO_MATRICULA, TIPOS_PERSONAL } from "@/lib/constantes";
 import { esquemaListado, filtroEstado, textoOpcional, textoRequerido, z } from "./comun";
 
 /**
@@ -10,7 +10,11 @@ export const esquemaPersonal = z
     tipo: z.enum(TIPOS_PERSONAL, "Seleccione un tipo"),
     nombre: textoRequerido(60),
     apellido: textoRequerido(60),
-    matricula: textoOpcional(20),
+    // "MP-" seguido de exactamente 4 números (revisión docente). Vacía solo para auxiliares (ver refine).
+    matricula: z
+      .string()
+      .trim()
+      .refine((valor) => valor === "" || FORMATO_MATRICULA.test(valor), "La matrícula es «MP-» seguida de 4 números"),
     especialidad: textoOpcional(60),
     telefono: textoOpcional(20),
     activo: z.boolean(),

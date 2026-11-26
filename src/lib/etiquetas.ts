@@ -34,6 +34,7 @@ export const ETIQUETAS_TIPO_MOVIMIENTO: Record<TipoMovimiento, string> = {
 export const ETIQUETAS_ESTADO_OPERATIVO: Record<EstadoOperativo, string> = {
   programado: "Programado",
   en_curso: "En curso",
+  pausado: "Pausado",
   realizado: "Realizado",
   cancelado: "Cancelado",
 };

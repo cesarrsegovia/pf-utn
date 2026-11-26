@@ -1,10 +1,12 @@
-import { NextResponse } from "next/server";
-import { manejarApi } from "@/lib/api";
+import { NextResponse, type NextRequest } from "next/server";
+import { leerParametros, manejarApi } from "@/lib/api";
 import { requerirSesion } from "@/lib/sesion";
+import { esquemaOpcionesInsumos } from "@/schemas/insumos";
 import { opcionesInsumos } from "@/services/insumos";
 
-/** GET /api/insumos/opciones — insumos con stock disponible, para el formulario de procedimientos. */
-export const GET = manejarApi(async () => {
+/** GET /api/insumos/opciones[?todos=1] — insumos con stock (procedimientos) o todos (consumo por procedimiento). */
+export const GET = manejarApi(async (request: NextRequest) => {
   await requerirSesion("insumos:ver");
-  return NextResponse.json(await opcionesInsumos());
+  const { todos } = leerParametros(request, esquemaOpcionesInsumos);
+  return NextResponse.json(await opcionesInsumos(todos === "1"));
 });

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { MOTIVOS_CANCELACION } from "@/lib/constantes";
-import { Notificacion, sequelize, Turno } from "@/lib/db";
+import { Notificacion, Operativo, sequelize, Turno } from "@/lib/db";
 import { hoyLocal, sumarDias } from "@/lib/fechas";
 import type { DatosOperativo } from "@/schemas/operativos";
 import { opcionesAnimales } from "@/services/animales";
@@ -9,6 +9,8 @@ import {
   listarOperativos, opcionesOperativos, quitarPersonal,
 } from "@/services/operativos";
 import { opcionesPersonal } from "@/services/personal";
+import { crearInsumo, registrarMovimiento } from "@/services/insumos";
+import { reemplazarReceta } from "@/services/recetas";
 import { confirmarTurno } from "@/services/turnos";
 import { reiniciarDatos } from "../helpers/bd";
 import {
@@ -133,6 +135,18 @@ describe("personal asignado", () => {
     await superpuesto.update({ hora_inicio: "13:00", hora_fin: "15:00" });
     await expect(asignarPersonal(superpuesto.id, { veterinario_id: veterinario.id })).resolves.toBeDefined();
   });
+
+  it("al cambiar fecha u horario vuelve a controlar la superposición del personal (revisión docente)", async () => {
+    const veterinario = await crearPersonalPrueba();
+    const manana = await crearOperativoPrueba(); // 09:00 a 13:00, en 7 días
+    const tarde = await crearOperativoPrueba();
+    await tarde.update({ hora_inicio: "14:00", hora_fin: "18:00" });
+    await asignarPersonal(manana.id, { veterinario_id: veterinario.id });
+    await asignarPersonal(tarde.id, { veterinario_id: veterinario.id });
+    await expect(
+      actualizarOperativo(tarde.id, await datosOperativo({ fecha: tarde.fecha, hora_inicio: "12:00", hora_fin: "16:00" })),
+    ).rejects.toThrow("ya está asignado a otro operativo");
+  });
 });
 
 describe("cancelación (F4)", () => {
@@ -242,5 +256,80 @@ describe("opciones para el formulario de turnos", () => {
 
     const ids = (await opcionesAnimales()).map((opcion) => opcion.id).sort((a, b) => a - b);
     expect(ids).toEqual([disponible.id, conTurnoCancelado.id, soloCastrado.id].sort((a, b) => a - b));
+  });
+});
+
+describe("estados con control de insumos (revisión docente)", () => {
+  /** Operativo de hoy con un turno confirmado de castración; la receta pide 1 paquete de gasas. */
+  async function operativoConReceta(stockGasas: number) {
+    const admin = await adminSemilla();
+    const gasas = await crearInsumo(
+      { nombre: "Gasas", unidad: "paquetes", stock_minimo: 0, stock_inicial: stockGasas },
+      admin.id,
+    );
+    await reemplazarReceta("castracion", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
+    const operativo = await crearOperativoPrueba({ diasDesdeHoy: 0 });
+    const turno = await turnoEn(operativo.id, "confirmado");
+    return { operativo, turno, gasas, admin };
+  }
+
+  it("no inicia el operativo si el stock no cubre sus turnos; con stock, sí", async () => {
+    const { operativo, gasas, admin } = await operativoConReceta(0);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).rejects.toThrow(
+      "No hay insumos suficientes para iniciar el operativo: faltan 1,00 paquetes de Gasas",
+    );
+    await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 5, motivo: "Reposición" }, admin.id);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).resolves.toEqual({ turnosCancelados: 0 });
+  });
+
+  it("pausa y reanuda; reanudar también exige stock", async () => {
+    const { operativo, gasas, admin } = await operativoConReceta(1);
+    await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).rejects.toThrow(
+      "Solo se puede iniciar un operativo programado o reanudar uno pausado",
+    );
+    await cambiarEstadoOperativo(operativo.id, { estado: "pausado" });
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "pausado" })).rejects.toThrow(
+      "Solo se puede pausar un operativo en curso",
+    );
+    // Las gasas se usan fuera del operativo: ya no alcanzan para reanudar.
+    await registrarMovimiento(gasas.id, { tipo: "egreso", cantidad: 1, motivo: "Uso en guardia" }, admin.id);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).rejects.toThrow(
+      "No hay insumos suficientes para reanudar el operativo",
+    );
+    await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 2, motivo: "Reposición" }, admin.id);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).resolves.toEqual({ turnosCancelados: 0 });
+    expect((await Operativo.findByPk(operativo.id))!.estado).toBe("en_curso");
+  });
+
+  it("finaliza también un operativo pausado", async () => {
+    const { operativo, turno } = await operativoConReceta(1);
+    await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await cambiarEstadoOperativo(operativo.id, { estado: "pausado" });
+    expect(await cambiarEstadoOperativo(operativo.id, { estado: "realizado" })).toEqual({ turnosCancelados: 1 });
+    await turno.reload();
+    expect(turno.motivo_cancelacion).toBe(MOTIVOS_CANCELACION.noSePresento);
+  });
+
+  it("suspender cancela los turnos activos por falta de insumos y avisa a los vecinos con correo", async () => {
+    const { operativo, turno } = await operativoConReceta(1);
+    await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    expect(await cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).toEqual({ turnosCancelados: 1 });
+    await turno.reload();
+    expect([turno.estado, turno.motivo_cancelacion]).toEqual(["cancelado", MOTIVOS_CANCELACION.faltaInsumos]);
+    expect((await Operativo.findByPk(operativo.id))!.estado).toBe("realizado");
+    const avisos = await Notificacion.findAll({ where: { turno_id: turno.id } });
+    expect(avisos.map((aviso) => aviso.tipo)).toEqual(["cancelacion"]);
+    expect(avisos[0].mensaje).toContain(MOTIVOS_CANCELACION.faltaInsumos);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).rejects.toThrow(
+      "Solo se puede suspender un operativo en curso o pausado",
+    );
+  });
+
+  it("las opciones de turnos incluyen los operativos en curso, no los pausados", async () => {
+    const programado = await crearOperativoPrueba();
+    const enCurso = await crearOperativoPrueba({ diasDesdeHoy: 0, estado: "en_curso" });
+    await crearOperativoPrueba({ diasDesdeHoy: 0, estado: "pausado" });
+    expect((await opcionesOperativos()).map((opcion) => opcion.id)).toEqual([enCurso.id, programado.id]);
   });
 });

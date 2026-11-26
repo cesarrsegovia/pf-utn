@@ -1,5 +1,5 @@
-import { TIPOS_MOVIMIENTO } from "@/lib/constantes";
-import { cantidadNoNegativa, cantidadPositiva, esquemaListado, textoRequerido, z } from "./comun";
+import { TIPOS_MOVIMIENTO, TIPOS_RECETA } from "@/lib/constantes";
+import { cantidadNoNegativa, cantidadPositiva, esquemaListado, idSeleccionado, textoRequerido, z } from "./comun";
 
 /** Campos comunes del alta y la edición de insumos (F6). */
 const camposInsumo = {
@@ -29,3 +29,22 @@ export const esquemaListadoInsumos = esquemaListado.extend({
   stock: z.enum(["todos", "bajo_minimo"]).default("todos"),
 });
 export type ParametrosListadoInsumos = z.infer<typeof esquemaListadoInsumos>;
+
+/** Receta (consumo) de un procedimiento simple: insumos sin repetir y cantidades positivas. */
+export const esquemaReceta = z
+  .object({
+    items: z
+      .array(z.object({ insumo_id: idSeleccionado("Seleccione un insumo"), cantidad: cantidadPositiva }))
+      .max(20, "Máximo 20 insumos"),
+  })
+  .refine((datos) => new Set(datos.items.map((item) => item.insumo_id)).size === datos.items.length, {
+    path: ["items"],
+    message: "No repita insumos: sume las cantidades en una sola fila",
+  });
+export type DatosReceta = z.infer<typeof esquemaReceta>;
+
+/** Procedimiento simple de la URL (`/api/insumos/receta/[tipo]`). */
+export const esquemaTipoReceta = z.enum(TIPOS_RECETA, "Procedimiento no válido");
+
+/** Opciones de insumos: con stock (por defecto) o todos (`todos=1`, para cargar recetas). */
+export const esquemaOpcionesInsumos = z.object({ todos: z.enum(["0", "1"]).default("0") });

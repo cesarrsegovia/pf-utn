@@ -23,9 +23,9 @@ const OPCIONES_PERIODO: OpcionTexto[] = [
   { valor: "todos", etiqueta: "Todos" },
 ];
 
-/** Un operativo admite cambios mientras está programado o en curso. */
+/** Un operativo admite cambios mientras está programado, en curso o pausado. */
 export function esVigente(estado: EstadoOperativo): boolean {
-  return estado === "programado" || estado === "en_curso";
+  return estado === "programado" || estado === "en_curso" || estado === "pausado";
 }
 
 /** Cupo en texto: ocupados sobre el máximo y lugares libres. */

@@ -128,7 +128,7 @@ async function cumplimientoOperativos(parametros: Parametros): Promise<Cumplimie
   const [fila] = await consultar<{ realizados: string; cancelados: string; sin_cerrar: string }>(
     `SELECT COUNT(*) FILTER (WHERE o.estado = 'realizado') AS realizados,
             COUNT(*) FILTER (WHERE o.estado = 'cancelado') AS cancelados,
-            COUNT(*) FILTER (WHERE o.estado IN ('programado', 'en_curso')) AS sin_cerrar
+            COUNT(*) FILTER (WHERE o.estado IN ('programado', 'en_curso', 'pausado')) AS sin_cerrar
        FROM operativo o
       WHERE o.fecha BETWEEN :desde AND :hasta
         AND o.fecha < :hoy

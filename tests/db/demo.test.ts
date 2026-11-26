@@ -1,9 +1,12 @@
 import { Op } from "sequelize";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { aCentesimos } from "@/lib/cantidades";
-import { Animal, HistorialClinico, Insumo, MovimientoInsumo, Procedimiento, sequelize, Turno, Usuario, Vecino } from "@/lib/db";
-import { rangoUltimosMeses } from "@/lib/fechas";
+import {
+  Animal, HistorialClinico, Insumo, MovimientoInsumo, Operativo, Procedimiento, sequelize, Turno, Usuario, Vecino,
+} from "@/lib/db";
+import { hoyLocal, rangoUltimosMeses } from "@/lib/fechas";
 import { resumenDashboard } from "@/services/dashboard";
+import { insumosNecesariosOperativo } from "@/services/recetas";
 import { generarReportes } from "@/services/reportes";
 import { CORREO_PRUEBA, sembrarDatosDemo, USUARIOS_DEMO } from "../../db/seeders/demo";
 import { reiniciarDatos } from "../helpers/bd";
@@ -98,5 +101,13 @@ describe("seed de demostración", () => {
     const martin = await usuarioDemo(USUARIOS_DEMO.veterinario.email);
     const deMartin = await resumenDashboard({ usuarioId: martin.id, nombre: "Martín Sosa", rol: "veterinario" });
     expect(deMartin.turnos_hoy).toHaveLength(0);
+  });
+
+  it("con el consumo por procedimiento de la demo, al operativo de hoy le faltan gasas (revisión docente)", async () => {
+    const operativoHoy = (await Operativo.findOne({ where: { fecha: hoyLocal() } }))!;
+    const faltantes = (await insumosNecesariosOperativo(operativoHoy.id)).filter((insumo) => insumo.faltante !== "0.00");
+    expect(faltantes).toEqual([
+      expect.objectContaining({ insumo: "Gasas estériles", necesario: "4.00", disponible: "2.00", faltante: "2.00" }),
+    ]);
   });
 });

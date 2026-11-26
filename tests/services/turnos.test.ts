@@ -1,11 +1,15 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { HORAS_RECORDATORIO } from "@/lib/constantes";
 import { Notificacion, sequelize, Vecino } from "@/lib/db";
-import { instanteLocal, MS_POR_HORA } from "@/lib/fechas";
+import { horaLocalActual, instanteLocal, MS_POR_HORA } from "@/lib/fechas";
 import type { DatosSolicitarTurno } from "@/schemas/turnos";
+import { crearInsumo } from "@/services/insumos";
+import { reemplazarReceta } from "@/services/recetas";
 import { cancelarTurno, confirmarTurno, listarTurnos, reprogramarTurno, solicitarTurno } from "@/services/turnos";
 import { reiniciarDatos } from "../helpers/bd";
-import { crearAnimalPrueba, crearOperativoPrueba, crearTurnoPrueba, crearVecinoPrueba } from "../helpers/fabricas";
+import {
+  adminSemilla, crearAnimalPrueba, crearOperativoPrueba, crearTurnoPrueba, crearVecinoPrueba,
+} from "../helpers/fabricas";
 
 beforeEach(reiniciarDatos);
 afterAll(() => sequelize.close());
@@ -84,10 +88,12 @@ describe("solicitar turno (F3)", () => {
     );
   });
 
-  it("rechaza operativos que no están programados", async () => {
+  it("rechaza operativos pausados o realizados", async () => {
     const { operativo, datos } = await escenario();
-    await operativo.update({ estado: "en_curso" });
-    await expect(solicitarTurno(datos)).rejects.toThrow("El operativo no admite turnos: está en curso");
+    await operativo.update({ estado: "pausado" });
+    await expect(solicitarTurno(datos)).rejects.toThrow("El operativo no admite turnos: está pausado");
+    await operativo.update({ estado: "realizado" });
+    await expect(solicitarTurno(datos)).rejects.toThrow("El operativo no admite turnos: está realizado");
   });
 });
 
@@ -201,5 +207,50 @@ describe("listado de turnos", () => {
     ]);
     const tutor = (await Vecino.findByPk(animal.vecino_id!))!;
     expect((await listarTurnos({ ...base, busqueda: tutor.dni })).total).toBe(1);
+  });
+});
+
+/** Operativo de hoy en curso de 00:00 a 23:59, para que la hora actual siempre esté dentro de la franja (L11). */
+async function operativoEnCursoTodoElDia() {
+  const operativo = await crearOperativoPrueba({ diasDesdeHoy: 0, estado: "en_curso" });
+  await operativo.update({ hora_inicio: "00:00", hora_fin: "23:59" });
+  return operativo;
+}
+
+describe("turnos en un operativo en curso (revisión docente)", () => {
+  it("el turno nace confirmado, con aviso de confirmación y sin recordatorio", async () => {
+    const operativo = await operativoEnCursoTodoElDia();
+    const animal = await crearAnimalPrueba();
+    const turno = await solicitarTurno({
+      animal_id: animal.id, operativo_id: operativo.id, horario: horaLocalActual(), tipo_solicitado: "castracion",
+    });
+    expect(turno.estado).toBe("confirmado");
+    expect(await notificacionesDe(turno.id)).toEqual([["confirmacion", "pendiente"]]);
+  });
+
+  it("rechaza un horario que ya pasó", async () => {
+    const operativo = await operativoEnCursoTodoElDia();
+    const animal = await crearAnimalPrueba();
+    await expect(
+      solicitarTurno({ animal_id: animal.id, operativo_id: operativo.id, horario: "00:00", tipo_solicitado: "castracion" }),
+    ).rejects.toMatchObject({ campos: { horario: "El horario del turno ya pasó" } });
+  });
+
+  it("exige stock para lo ya comprometido más el turno nuevo", async () => {
+    const admin = await adminSemilla();
+    const gasas = await crearInsumo({ nombre: "Gasas", unidad: "paquetes", stock_minimo: 0, stock_inicial: 1 }, admin.id);
+    await reemplazarReceta("castracion", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
+    const operativo = await operativoEnCursoTodoElDia();
+    // Un turno confirmado ya compromete el único paquete de gasas.
+    await crearTurnoPrueba((await crearAnimalPrueba()).id, operativo.id, "confirmado");
+    const animal = await crearAnimalPrueba();
+    const datos: DatosSolicitarTurno = {
+      animal_id: animal.id, operativo_id: operativo.id, horario: horaLocalActual(), tipo_solicitado: "castracion",
+    };
+    await expect(solicitarTurno(datos)).rejects.toThrow(
+      "No hay insumos suficientes para atender este turno: faltan 1,00 paquetes de Gasas",
+    );
+    // El chipeo no usa gasas: ese turno sí se puede dar.
+    await expect(solicitarTurno({ ...datos, tipo_solicitado: "chipeo" })).resolves.toMatchObject({ estado: "confirmado" });
   });
 });

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import useSWR, { useSWRConfig } from "swr";
-import { ArrowLeft, Ban, CheckCircle2, Pencil, Play } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, OctagonX, Pause, Pencil, Play } from "lucide-react";
 import { toast } from "sonner";
 import { BadgeOperativo } from "@/components/comunes/badges-dominio";
 import { ConfirmarDialogo } from "@/components/comunes/confirmar-dialogo";
@@ -14,12 +14,71 @@ import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { formatearFecha } from "@/lib/fechas";
 import { mensajeDeError } from "@/lib/formularios";
 import type { OperativoDetalleDto, ResultadoCambioEstado } from "@/services/operativos";
+import type { InsumoNecesarioDto } from "@/services/recetas";
 import { FormularioCancelarOperativo } from "./formulario-cancelar-operativo";
 import { FormularioOperativo } from "./formulario-operativo";
 import { esVigente, textoCupo } from "./gestion-operativos";
+import { AvisoFaltantes, faltantesDe, InsumosOperativo } from "./insumos-operativo";
 import { PersonalOperativo } from "./personal-operativo";
 
-/** Detalle de un operativo (F4): datos, cupo, personal, cambios de estado, cancelación y turnos. */
+/** Acciones de cambio de estado del detalle (ver `cambiarEstadoOperativo`). */
+type AccionEstado = "en_curso" | "pausado" | "realizado" | "suspendido";
+
+/** Título, descripción y botón del diálogo de confirmación de cada acción. */
+function textosAccion(accion: AccionEstado, reanudar: boolean): { titulo: string; descripcion: string; confirmar: string } {
+  switch (accion) {
+    case "en_curso":
+      return reanudar
+        ? {
+            titulo: "Reanudar operativo",
+            descripcion: "El operativo vuelve a estar en curso. Solo es posible si el stock alcanza para los turnos que quedan.",
+            confirmar: "Reanudar",
+          }
+        : {
+            titulo: "Iniciar operativo",
+            descripcion: "El operativo pasará a estar en curso. Solo es posible el día programado y si el stock alcanza para sus turnos.",
+            confirmar: "Iniciar",
+          };
+    case "pausado":
+      return {
+        titulo: "Pausar operativo",
+        descripcion: "Mientras esté pausado no se registran procedimientos ni se dan turnos nuevos. Podrá reanudarlo cuando se reponga el stock.",
+        confirmar: "Pausar",
+      };
+    case "realizado":
+      return {
+        titulo: "Finalizar operativo",
+        descripcion: "El operativo pasará a realizado. Los turnos que sigan pendientes o confirmados se cancelarán con el motivo \"No se presentó\".",
+        confirmar: "Finalizar",
+      };
+    case "suspendido":
+      return {
+        titulo: "Suspender operativo",
+        descripcion: "El operativo termina antes de tiempo por falta de insumos. Los turnos que quedan se cancelan con ese motivo y se avisa por correo a cada vecino.",
+        confirmar: "Suspender",
+      };
+  }
+}
+
+/** Mensaje de éxito de cada acción. */
+function mensajeExito(accion: AccionEstado, reanudar: boolean, turnosCancelados: number): string {
+  switch (accion) {
+    case "en_curso":
+      return reanudar ? "Operativo reanudado" : "Operativo iniciado";
+    case "pausado":
+      return "Operativo pausado";
+    case "realizado":
+      return `Operativo finalizado. Turnos sin presentarse: ${turnosCancelados}`;
+    case "suspendido":
+      return `Operativo suspendido. Turnos cancelados: ${turnosCancelados}`;
+  }
+}
+
+/**
+ * Detalle de un operativo (F4): datos, cupo, personal, insumos necesarios, cambios de estado
+ * (iniciar, pausar, reanudar, finalizar, suspender), cancelación y turnos. Si el stock no
+ * alcanza, muestra un aviso con lo que falta (revisión docente).
+ */
 export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGestionarTurnos }: {
   id: number;
   puedeGestionar: boolean;
@@ -27,44 +86,55 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
   puedeGestionarTurnos: boolean;
 }) {
   const { data: operativo, error, mutate } = useSWR<OperativoDetalleDto>(`/api/operativos/${id}`, obtenerJson);
+  const { data: insumos, mutate: mutarInsumos } = useSWR<InsumoNecesarioDto[]>(`/api/operativos/${id}/insumos`, obtenerJson);
   const { mutate: mutarCache } = useSWRConfig();
   const [editando, setEditando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
-  const [nuevoEstado, setNuevoEstado] = useState<"en_curso" | "realizado" | null>(null);
+  const [accion, setAccion] = useState<AccionEstado | null>(null);
 
   const volver = (
     <Link href="/operativos" className={buttonVariants({ variant: "outline" })}>
       <ArrowLeft /> Volver
     </Link>
   );
+
+  /** Recarga el cupo y los insumos necesarios: cambian con cada turno nuevo, cancelado o atendido. */
+  async function actualizarCupoEInsumos() {
+    await Promise.all([mutate(), mutarInsumos()]);
+  }
+
   /**
-   * Recarga el operativo y todos los listados de turnos en caché. Finalizar o cancelar el
-   * operativo cambia el estado de sus turnos en el servidor, y la tabla de turnos debe reflejarlo.
+   * Recarga el operativo, sus insumos y todos los listados de turnos en caché. Finalizar,
+   * suspender o cancelar el operativo cambia el estado de sus turnos en el servidor.
    */
   async function actualizarOperativoYTurnos() {
     await Promise.all([
-      mutate(),
-      mutarCache((clave) => typeof clave === "string" && clave.startsWith("/api/turnos")),
+      actualizarCupoEInsumos(),
+      // También la lista de operativos que admiten turnos (cambia al iniciar, pausar o finalizar).
+      mutarCache(
+        (clave) => typeof clave === "string" && (clave.startsWith("/api/turnos") || clave === "/api/operativos/opciones"),
+      ),
     ]);
   }
 
   if (error) return <EncabezadoPagina titulo="Operativo no encontrado" descripcion={error.message} acciones={volver} />;
   if (!operativo) return <p className="text-sm text-muted-foreground">Cargando…</p>;
 
-  /** Inicia o finaliza el operativo, según el estado elegido en la confirmación. */
+  const reanudar = operativo.estado === "pausado";
+  const enMarcha = operativo.estado === "en_curso" || operativo.estado === "pausado";
+  const faltantes = faltantesDe(insumos);
+  const textos = accion ? textosAccion(accion, reanudar) : null;
+
+  /** Ejecuta la acción confirmada en el diálogo. */
   async function cambiarEstado() {
-    if (!nuevoEstado) return;
+    if (!accion) return;
     try {
       const { turnosCancelados } = await llamarApi<ResultadoCambioEstado>(`/api/operativos/${id}/estado`, {
         metodo: "POST",
-        cuerpo: { estado: nuevoEstado },
+        cuerpo: { estado: accion },
       });
-      toast.success(
-        nuevoEstado === "en_curso"
-          ? "Operativo iniciado"
-          : `Operativo finalizado. Turnos sin presentarse: ${turnosCancelados}`,
-      );
-      setNuevoEstado(null);
+      toast.success(mensajeExito(accion, reanudar, turnosCancelados));
+      setAccion(null);
       await actualizarOperativoYTurnos();
     } catch (error) {
       toast.error(mensajeDeError(error, "No se pudo cambiar el estado del operativo"));
@@ -84,10 +154,19 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
               <Button variant="outline" onClick={() => setEditando(true)}><Pencil /> Editar</Button>
             )}
             {puedeGestionar && operativo.estado === "programado" && (
-              <Button onClick={() => setNuevoEstado("en_curso")}><Play /> Iniciar</Button>
+              <Button onClick={() => setAccion("en_curso")}><Play /> Iniciar</Button>
+            )}
+            {puedeGestionar && operativo.estado === "pausado" && (
+              <Button onClick={() => setAccion("en_curso")}><Play /> Reanudar</Button>
             )}
             {puedeGestionar && operativo.estado === "en_curso" && (
-              <Button onClick={() => setNuevoEstado("realizado")}><CheckCircle2 /> Finalizar</Button>
+              <Button variant="outline" onClick={() => setAccion("pausado")}><Pause /> Pausar</Button>
+            )}
+            {puedeGestionar && enMarcha && (
+              <Button onClick={() => setAccion("realizado")}><CheckCircle2 /> Finalizar</Button>
+            )}
+            {puedeGestionar && enMarcha && (
+              <Button variant="destructive" onClick={() => setAccion("suspendido")}><OctagonX /> Suspender</Button>
             )}
             {puedeCancelar && operativo.estado === "programado" && (
               <Button variant="destructive" onClick={() => setCancelando(true)}><Ban /> Cancelar</Button>
@@ -102,15 +181,43 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
         )}
       </div>
 
+      {/* Aviso de stock: antes de iniciar (informativo) o con el operativo en marcha (con acciones). */}
+      {faltantes.length > 0 && operativo.estado === "programado" && (
+        <AvisoFaltantes
+          titulo="Falta stock para iniciar este operativo."
+          detalle="Registre el ingreso de esos insumos antes de iniciarlo."
+          faltantes={faltantes}
+        />
+      )}
+      {faltantes.length > 0 && enMarcha && (
+        <AvisoFaltantes
+          grave
+          titulo="No alcanzan los insumos para los turnos que quedan."
+          detalle={reanudar ? "Reponga el stock para reanudarlo o suspéndalo." : "Pause el operativo hasta reponer el stock o suspéndalo."}
+          faltantes={faltantes}
+        >
+          {puedeGestionar && operativo.estado === "en_curso" && (
+            <Button variant="outline" onClick={() => setAccion("pausado")}><Pause /> Pausar</Button>
+          )}
+          {puedeGestionar && (
+            <Button variant="destructive" onClick={() => setAccion("suspendido")}><OctagonX /> Suspender</Button>
+          )}
+        </AvisoFaltantes>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <PersonalOperativo operativo={operativo} puedeGestionar={puedeGestionar && vigente} onCambio={mutate} />
+        <div className="grid content-start gap-6">
+          <PersonalOperativo operativo={operativo} puedeGestionar={puedeGestionar && vigente} onCambio={mutate} />
+          <InsumosOperativo insumos={insumos} />
+        </div>
         <section>
           <h2 className="mb-3 text-lg font-semibold">Turnos</h2>
           <ListadoTurnos
             operativoId={id}
             puedeGestionar={puedeGestionarTurnos}
-            permitirAlta={operativo.estado === "programado"}
-            onCambio={() => void mutate()}
+            permitirAlta={operativo.estado === "programado" || operativo.estado === "en_curso"}
+            altaEnCurso={operativo.estado === "en_curso"}
+            onCambio={() => void actualizarCupoEInsumos()}
           />
         </section>
       </div>
@@ -136,16 +243,12 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
         />
       )}
       <ConfirmarDialogo
-        abierto={nuevoEstado !== null}
-        titulo={nuevoEstado === "en_curso" ? "Iniciar operativo" : "Finalizar operativo"}
-        descripcion={
-          nuevoEstado === "en_curso"
-            ? "El operativo pasará a estar en curso (solo es posible el día programado)."
-            : "El operativo pasará a realizado. Los turnos que sigan pendientes o confirmados se cancelarán con el motivo \"No se presentó\"."
-        }
-        textoConfirmar={nuevoEstado === "en_curso" ? "Iniciar" : "Finalizar"}
+        abierto={accion !== null}
+        titulo={textos?.titulo ?? ""}
+        descripcion={textos?.descripcion ?? ""}
+        textoConfirmar={textos?.confirmar ?? ""}
         onConfirmar={cambiarEstado}
-        onCerrar={() => setNuevoEstado(null)}
+        onCerrar={() => setAccion(null)}
       />
     </>
   );

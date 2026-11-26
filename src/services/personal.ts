@@ -144,18 +144,18 @@ function aAtributos(datos: DatosPersonal) {
 }
 
 /**
- * Impide dar de baja a quien está asignado a un operativo programado o en curso
+ * Impide dar de baja a quien está asignado a un operativo programado, en curso o pausado
  * con fecha de hoy en adelante (el operativo se quedaría sin el personal previsto).
  */
 async function verificarSinOperativosVigentes(id: number, transaction: Transaction) {
   const vigentes = await Operativo.count({
-    where: { estado: { [Op.in]: ["programado", "en_curso"] }, fecha: { [Op.gte]: hoyLocal() } },
+    where: { estado: { [Op.in]: ["programado", "en_curso", "pausado"] }, fecha: { [Op.gte]: hoyLocal() } },
     include: [{ association: "personal", where: { id }, attributes: [] }],
     transaction,
   });
   if (vigentes > 0) {
     throw new ReglaNegocioError(
-      "No se puede dar de baja: el integrante está asignado a un operativo programado o en curso",
+      "No se puede dar de baja: el integrante está asignado a un operativo programado o en curso (o pausado)",
     );
   }
 }

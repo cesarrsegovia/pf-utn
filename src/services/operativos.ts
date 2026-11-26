@@ -15,6 +15,7 @@ import type {
 } from "@/schemas/operativos";
 import { buscarPorId, exigirReferencia, paginacion } from "./comun";
 import { anularAvisosPendientes, cargarTurnoNotificable, notificar, programarRecordatorio } from "./notificaciones";
+import { consumoDeOperativo, exigirStockSuficiente } from "./recetas";
 
 /** Representación pública de un operativo (F4). El cupo ocupado se calcula en la base. */
 export interface OperativoDto {
@@ -224,28 +225,33 @@ export async function listarOperativos(
   return { filas: rows.map(aDto), total: count, pagina: parametros.pagina, tamanio: parametros.tamanio };
 }
 
-/** Operativos programados de hoy en adelante, en orden cronológico y con su cupo calculado. */
-async function programadosVigentes(): Promise<OperativoDto[]> {
+/** Operativos de hoy en adelante en los estados indicados, en orden cronológico y con su cupo calculado. */
+async function operativosVigentes(estados: EstadoOperativo[]): Promise<OperativoDto[]> {
   const operativos = await Operativo.findAll({
     attributes: { include: [ATRIBUTO_OCUPADOS] },
-    where: { estado: "programado", fecha: { [Op.gte]: hoyLocal() } },
+    where: { estado: { [Op.in]: estados }, fecha: { [Op.gte]: hoyLocal() } },
     include: [INCLUIR_ZONA],
     order: [["fecha", "ASC"], ["hora_inicio", "ASC"]],
   });
   return operativos.map(aDto);
 }
 
-/** Operativos que admiten turnos (programados, de hoy en adelante) para las listas desplegables. */
+/**
+ * Operativos que admiten turnos para las listas desplegables: programados y en curso (el
+ * vecino que se acerca a un operativo en curso puede recibir turno si queda cupo).
+ */
 export async function opcionesOperativos(): Promise<Opcion[]> {
-  return (await programadosVigentes()).map((o) => ({
+  return (await operativosVigentes(["programado", "en_curso"])).map((o) => ({
     id: o.id,
-    etiqueta: `${formatearFecha(o.fecha)} ${o.hora_inicio}–${o.hora_fin} · ${o.zona} · ${o.lugar} (${o.disponibles} libres)`,
+    etiqueta:
+      `${formatearFecha(o.fecha)} ${o.hora_inicio}–${o.hora_fin} · ${o.zona} · ${o.lugar} (${o.disponibles} libres)` +
+      (o.estado === "en_curso" ? " · en curso" : ""),
   }));
 }
 
 /** Próximos operativos programados que todavía tienen cupo disponible (dashboard). */
 export async function proximosOperativosConCupo(limite: number): Promise<OperativoDto[]> {
-  return (await programadosVigentes()).filter((operativo) => operativo.disponibles > 0).slice(0, limite);
+  return (await operativosVigentes(["programado"])).filter((operativo) => operativo.disponibles > 0).slice(0, limite);
 }
 
 /**
@@ -441,29 +447,60 @@ export async function cancelarOperativo(
 }
 
 /**
- * Cambio de estado manual: programado → en curso (solo el día del operativo) y
- * en curso → realizado (los turnos que siguen activos se cancelan con "No se presentó").
+ * Cambios de estado manuales (F4 y revisión docente):
+ * - en_curso: inicia un operativo programado (solo el día programado) o reanuda uno pausado.
+ *   En ambos casos el stock debe cubrir los insumos de los turnos activos.
+ * - pausado: detiene un operativo en curso (sin procedimientos ni turnos nuevos).
+ * - realizado: finaliza un operativo en curso o pausado; los turnos activos se cancelan
+ *   con "No se presentó" (sin aviso, como hasta ahora).
+ * - suspendido: termina antes de tiempo por falta de insumos. Queda realizado, los turnos
+ *   activos se cancelan con ese motivo y cada vecino con correo recibe el aviso.
  */
 export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOperativo): Promise<ResultadoCambioEstado> {
   return sequelize.transaction(async (transaction) => {
     const operativo = await bloquearOperativo(id, transaction);
 
     if (datos.estado === "en_curso") {
-      if (operativo.estado !== "programado") {
-        throw new ReglaNegocioError("Solo se puede iniciar un operativo programado");
+      const reanudar = operativo.estado === "pausado";
+      if (!reanudar && operativo.estado !== "programado") {
+        throw new ReglaNegocioError("Solo se puede iniciar un operativo programado o reanudar uno pausado");
       }
-      if (operativo.fecha !== hoyLocal()) {
+      if (!reanudar && operativo.fecha !== hoyLocal()) {
         throw new ReglaNegocioError(`El operativo solo se puede iniciar el día programado (${formatearFecha(operativo.fecha)})`);
       }
+      await exigirStockSuficiente(
+        await consumoDeOperativo(id, transaction),
+        reanudar ? "para reanudar el operativo" : "para iniciar el operativo",
+        transaction,
+      );
       await operativo.update({ estado: "en_curso" }, { transaction });
       return { turnosCancelados: 0 };
     }
 
-    if (operativo.estado !== "en_curso") {
-      throw new ReglaNegocioError("Solo se puede finalizar un operativo en curso");
+    if (datos.estado === "pausado") {
+      if (operativo.estado !== "en_curso") {
+        throw new ReglaNegocioError("Solo se puede pausar un operativo en curso");
+      }
+      await operativo.update({ estado: "pausado" }, { transaction });
+      return { turnosCancelados: 0 };
+    }
+
+    // Finalizar o suspender: desde en curso o pausado; en ambos casos queda realizado.
+    if (operativo.estado !== "en_curso" && operativo.estado !== "pausado") {
+      throw new ReglaNegocioError(
+        `Solo se puede ${datos.estado === "realizado" ? "finalizar" : "suspender"} un operativo en curso o pausado`,
+      );
     }
     await operativo.update({ estado: "realizado" }, { transaction });
-    const ids = await cancelarTurnosActivos(id, MOTIVOS_CANCELACION.noSePresento, transaction);
+    if (datos.estado === "realizado") {
+      const ids = await cancelarTurnosActivos(id, MOTIVOS_CANCELACION.noSePresento, transaction);
+      return { turnosCancelados: ids.length };
+    }
+    const ids = await cancelarTurnosActivos(id, MOTIVOS_CANCELACION.faltaInsumos, transaction);
+    for (const turnoId of ids) {
+      const notificable = await cargarTurnoNotificable(turnoId, transaction);
+      await notificar(notificable, "cancelacion", transaction, MOTIVOS_CANCELACION.faltaInsumos);
+    }
     return { turnosCancelados: ids.length };
   });
 }

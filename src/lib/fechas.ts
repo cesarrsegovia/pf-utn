@@ -37,6 +37,9 @@ const DESFASE_LOCAL = "-03:00";
 /** Milisegundos de una hora, para cálculos de anticipación (48 h, 24 h). */
 export const MS_POR_HORA = 60 * 60 * 1000;
 
+/** Milisegundos de un minuto (tolerancia del horario de un turno en un operativo en curso). */
+export const MS_POR_MINUTO = 60 * 1000;
+
 /** "09:30:00" o "09:30" → "09:30" (PostgreSQL devuelve las columnas TIME con segundos). */
 export function horaCorta(hora: string): string {
   return hora.slice(0, 5);
@@ -52,6 +55,11 @@ export function partesLocales(valor: string | Date): { fecha: string; hora: stri
   // Se desplaza el instante a UTC−3 y se leen sus componentes UTC (sin depender de la zona del servidor).
   const local = new Date(new Date(valor).getTime() - 3 * MS_POR_HORA).toISOString();
   return { fecha: local.slice(0, 10), hora: local.slice(11, 16) };
+}
+
+/** Hora actual de Río Grande (HH:MM), por ejemplo para precargar el horario de un turno. */
+export function horaLocalActual(): string {
+  return partesLocales(new Date()).hora;
 }
 
 /** Límites [inicio, fin) de un rango de días locales completos: desde las 00:00 de `desde` hasta las 00:00 del día siguiente a `hasta`. */

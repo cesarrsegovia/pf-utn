@@ -8,6 +8,7 @@ import { BadgeEstado, type TonoEstado } from "./badge-estado";
 const TONOS_OPERATIVO: Record<EstadoOperativo, TonoEstado> = {
   programado: "info",
   en_curso: "alerta",
+  pausado: "peligro",
   realizado: "exito",
   cancelado: "neutro",
 };

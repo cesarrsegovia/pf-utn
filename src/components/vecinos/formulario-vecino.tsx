@@ -16,7 +16,8 @@ import type { VecinoDto } from "@/services/vecinos";
 export function FormularioVecino({ vecino, onCerrar, onGuardado }: {
   vecino: VecinoDto | null;
   onCerrar: () => void;
-  onGuardado: () => void;
+  /** Recibe el vecino guardado (lo usa el alta rápida del dueño desde el formulario de animal). */
+  onGuardado: (vecino: VecinoDto) => void;
 }) {
   const { register, control, handleSubmit, setError, formState } = useForm<DatosVecino>({
     resolver: zodResolver(esquemaVecino),
@@ -34,12 +35,12 @@ export function FormularioVecino({ vecino, onCerrar, onGuardado }: {
 
   async function guardar(datos: DatosVecino) {
     try {
-      await llamarApi(vecino ? `/api/vecinos/${vecino.id}` : "/api/vecinos", {
+      const guardado = await llamarApi<VecinoDto>(vecino ? `/api/vecinos/${vecino.id}` : "/api/vecinos", {
         metodo: vecino ? "PUT" : "POST",
         cuerpo: datos,
       });
       toast.success(vecino ? "Vecino actualizado" : "Vecino registrado");
-      onGuardado();
+      onGuardado(guardado);
     } catch (error) {
       mostrarErrorFormulario(error, setError, "No se pudo guardar el vecino");
     }
@@ -55,29 +56,30 @@ export function FormularioVecino({ vecino, onCerrar, onGuardado }: {
       amplio
       onCerrar={onCerrar}
     >
+      {/* Ids con prefijo "vecino-": este formulario puede abrirse encima del de animal (alta rápida del dueño). */}
       <form id="formulario-vecino" onSubmit={handleSubmit(guardar)} className="grid gap-4 sm:grid-cols-2" noValidate>
-        <CampoFormulario id="nombre" etiqueta="Nombre" error={errores.nombre?.message}>
-          <Input id="nombre" {...register("nombre")} />
+        <CampoFormulario id="vecino-nombre" etiqueta="Nombre" error={errores.nombre?.message}>
+          <Input id="vecino-nombre" {...register("nombre")} />
         </CampoFormulario>
-        <CampoFormulario id="apellido" etiqueta="Apellido" error={errores.apellido?.message}>
-          <Input id="apellido" {...register("apellido")} />
+        <CampoFormulario id="vecino-apellido" etiqueta="Apellido" error={errores.apellido?.message}>
+          <Input id="vecino-apellido" {...register("apellido")} />
         </CampoFormulario>
-        <CampoFormulario id="dni" etiqueta="DNI (sin puntos)" error={errores.dni?.message}>
-          <Input id="dni" inputMode="numeric" {...register("dni")} />
+        <CampoFormulario id="vecino-dni" etiqueta="DNI (sin puntos)" error={errores.dni?.message}>
+          <Input id="vecino-dni" inputMode="numeric" {...register("dni")} />
         </CampoFormulario>
-        <CampoFormulario id="telefono" etiqueta="Teléfono" error={errores.telefono?.message}>
-          <Input id="telefono" {...register("telefono")} />
+        <CampoFormulario id="vecino-telefono" etiqueta="Teléfono" error={errores.telefono?.message}>
+          <Input id="vecino-telefono" {...register("telefono")} />
         </CampoFormulario>
-        <CampoFormulario id="email" etiqueta="Email (opcional)" error={errores.email?.message}>
-          <Input id="email" type="email" {...register("email")} />
+        <CampoFormulario id="vecino-email" etiqueta="Email (opcional)" error={errores.email?.message}>
+          <Input id="vecino-email" type="email" {...register("email")} />
         </CampoFormulario>
-        <CampoFormulario id="zona_id" etiqueta="Zona" error={errores.zona_id?.message}>
+        <CampoFormulario id="vecino-zona_id" etiqueta="Zona" error={errores.zona_id?.message}>
           <Controller
             control={control}
             name="zona_id"
             render={({ field }) => (
               <SelectOpciones
-                id="zona_id"
+                id="vecino-zona_id"
                 url="/api/zonas/opciones"
                 valor={field.value}
                 onCambiar={field.onChange}
@@ -87,8 +89,8 @@ export function FormularioVecino({ vecino, onCerrar, onGuardado }: {
           />
         </CampoFormulario>
         <div className="sm:col-span-2">
-          <CampoFormulario id="direccion" etiqueta="Dirección" error={errores.direccion?.message}>
-            <Input id="direccion" {...register("direccion")} />
+          <CampoFormulario id="vecino-direccion" etiqueta="Dirección" error={errores.direccion?.message}>
+            <Input id="vecino-direccion" {...register("direccion")} />
           </CampoFormulario>
         </div>
       </form>

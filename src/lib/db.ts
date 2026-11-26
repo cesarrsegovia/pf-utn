@@ -1,5 +1,5 @@
 /**
- * Punto de entrada de la capa de datos: importa los 16 modelos, declara sus
+ * Punto de entrada de la capa de datos: importa los 17 modelos, declara sus
  * asociaciones (según el ERD) y los reexporta junto con la instancia de Sequelize.
  * Los servicios deben importar siempre desde aquí para que las asociaciones existan.
  *
@@ -16,6 +16,7 @@ import { Operativo } from "@/models/operativo";
 import { OperativoVeterinario } from "@/models/operativo-veterinario";
 import { Procedimiento } from "@/models/procedimiento";
 import { ProcedimientoInsumo } from "@/models/procedimiento-insumo";
+import { RecetaInsumo } from "@/models/receta-insumo";
 import { ReporteAvistamiento } from "@/models/reporte-avistamiento";
 import { Rol } from "@/models/rol";
 import { Turno } from "@/models/turno";
@@ -100,6 +101,10 @@ function declararAsociaciones() {
   Procedimiento.hasMany(MovimientoInsumo, { foreignKey: "procedimiento_id", as: "movimientos" });
   MovimientoInsumo.belongsTo(Procedimiento, { foreignKey: "procedimiento_id", as: "procedimiento" });
 
+  // Consumo por procedimiento (receta de insumos; revisión docente)
+  Insumo.hasMany(RecetaInsumo, { foreignKey: "insumo_id", as: "recetas" });
+  RecetaInsumo.belongsTo(Insumo, { foreignKey: "insumo_id", as: "insumo" });
+
   // Avistamientos (F9)
   Vecino.hasMany(ReporteAvistamiento, { foreignKey: "vecino_id", as: "reportes" });
   ReporteAvistamiento.belongsTo(Vecino, { foreignKey: "vecino_id", as: "vecino" });
@@ -123,5 +128,5 @@ if (!Rol.associations.usuarios) {
 export {
   sequelize,
   Animal, HistorialClinico, Insumo, MovimientoInsumo, Notificacion, Operativo, OperativoVeterinario,
-  Procedimiento, ProcedimientoInsumo, ReporteAvistamiento, Rol, Turno, Usuario, Vecino, Veterinario, Zona,
+  Procedimiento, ProcedimientoInsumo, RecetaInsumo, ReporteAvistamiento, Rol, Turno, Usuario, Vecino, Veterinario, Zona,
 };

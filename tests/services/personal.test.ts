@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { OperativoVeterinario, sequelize, Veterinario } from "@/lib/db";
-import type { DatosPersonal } from "@/schemas/personal";
+import { esquemaPersonal, type DatosPersonal } from "@/schemas/personal";
 import {
   actualizarPersonal, crearPersonal, eliminarPersonal, listarPersonal, opcionesUsuariosVinculables,
 } from "@/services/personal";
@@ -11,7 +11,7 @@ beforeEach(reiniciarDatos);
 afterAll(() => sequelize.close());
 
 const veterinaria: DatosPersonal = {
-  tipo: "veterinario", nombre: "Laura", apellido: "Díaz", matricula: "MV-1234",
+  tipo: "veterinario", nombre: "Laura", apellido: "Díaz", matricula: "MP-1234",
   especialidad: "", telefono: "", activo: true, usuario_id: null,
 };
 const auxiliar: DatosPersonal = { ...veterinaria, tipo: "auxiliar", nombre: "Pablo", apellido: "Ruiz", matricula: "" };
@@ -25,11 +25,21 @@ async function asignarAOperativo(veterinarioId: number, opciones: Parameters<typ
 describe("crear personal", () => {
   it("guarda los opcionales vacíos como nulos y rechaza una matrícula repetida", async () => {
     const creado = await crearPersonal(veterinaria);
-    expect(creado).toMatchObject({ matricula: "MV-1234", especialidad: null, telefono: null, usuario: null });
-    await expect(crearPersonal({ ...veterinaria, nombre: "Otra", matricula: "mv-1234" })).rejects.toMatchObject({
+    expect(creado).toMatchObject({ matricula: "MP-1234", especialidad: null, telefono: null, usuario: null });
+    await expect(crearPersonal({ ...veterinaria, nombre: "Otra", matricula: "MP-1234" })).rejects.toMatchObject({
       estado: 400,
       campos: { matricula: "Ya existe personal con esa matrícula" },
     });
+  });
+
+  it("exige la matrícula con el formato MP- y 4 números (revisión docente)", () => {
+    const valida = (matricula: string) => esquemaPersonal.safeParse({ ...veterinaria, matricula }).success;
+    expect(valida("MP-1234")).toBe(true);
+    for (const invalida of ["1234", "MP-123", "MP-12345", "MP-12a4", "MV-1234", "MP 1234"]) {
+      expect(valida(invalida)).toBe(false);
+    }
+    // Un auxiliar puede no tener matrícula.
+    expect(esquemaPersonal.safeParse({ ...auxiliar, matricula: "" }).success).toBe(true);
   });
 
   it("vincula solo usuarios activos con rol veterinario y no vinculados a otro integrante", async () => {

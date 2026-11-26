@@ -16,6 +16,7 @@ import { ETIQUETAS_TIPO_PERSONAL } from "@/lib/etiquetas";
 import { mostrarErrorFormulario } from "@/lib/formularios";
 import { esquemaPersonal, type DatosPersonal } from "@/schemas/personal";
 import type { PersonalDto } from "@/services/personal";
+import { CampoMatricula } from "./campo-matricula";
 
 /** Valores del formulario: vacíos para alta, los del registro para edición. */
 function valoresIniciales(personal: PersonalDto | null): DatosPersonal {
@@ -61,7 +62,7 @@ export function FormularioPersonal({ personal, onCerrar, onGuardado }: {
   return (
     <FormularioDialogo
       titulo={personal ? "Editar personal" : "Nuevo integrante del personal"}
-      descripcion="La matrícula es obligatoria para veterinarios. La cuenta de acceso es necesaria para registrar procedimientos."
+      descripcion="La matrícula (MP- y 4 números) es obligatoria para veterinarios. La cuenta de acceso es necesaria para registrar procedimientos."
       idFormulario="formulario-personal"
       enviando={formState.isSubmitting}
       amplio
@@ -76,7 +77,13 @@ export function FormularioPersonal({ personal, onCerrar, onGuardado }: {
           </NativeSelect>
         </CampoFormulario>
         <CampoFormulario id="matricula" etiqueta="Matrícula" error={errores.matricula?.message}>
-          <Input id="matricula" {...register("matricula")} />
+          <Controller
+            control={control}
+            name="matricula"
+            render={({ field }) => (
+              <CampoMatricula id="matricula" valor={field.value} onCambiar={field.onChange} invalido={!!errores.matricula} />
+            )}
+          />
         </CampoFormulario>
         <CampoFormulario id="nombre" etiqueta="Nombre" error={errores.nombre?.message}>
           <Input id="nombre" {...register("nombre")} />

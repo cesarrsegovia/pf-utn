@@ -2,10 +2,10 @@
  * Prueba de humo de la Fase 6 contra el servidor de producción (`next start`) con la base de
  * demostración recién cargada (`npm run db:demo:test`, el mismo día). Verifica los usuarios de
  * la demo, el inicio y los reportes con los valores del escenario, el circuito completo del
- * día (iniciar el operativo, registrar un procedimiento, finalizar), la notificación al vecino
+ * día (bloqueo de inicio por falta de gasas, reposición, iniciar el operativo, registrar un procedimiento, finalizar), la notificación al vecino
  * de prueba de correo, la página 404 y los títulos de pestaña.
  * Uso (desde la raíz del proyecto): node tests/humo/fase6.mjs [url-base]
- * Resultado esperado: "Prueba de humo de la Fase 6: OK (28 verificaciones)".
+ * Resultado esperado: "Prueba de humo de la Fase 6: OK (30 verificaciones)".
  */
 try {
   process.loadEnvFile(".env");
@@ -108,7 +108,19 @@ const operativoHoy = r.datos.turnos_hoy[0].operativo_id;
 r = await llamar("vet", "GET", "/api/procedimientos/turnos");
 verificar("sin operativo en curso no hay turnos para atender", r.datos.habilitado && r.datos.turnos.length === 0, r.datos);
 
-// 5) Circuito del día: iniciar, atender un turno y finalizar
+// 5) Circuito del día: sin gasas suficientes no se inicia; se reponen, se inicia, se atiende un turno y se finaliza
+r = await llamar("admin", "POST", `/api/operativos/${operativoHoy}/estado`, { estado: "en_curso" });
+verificar(
+  "sin gasas suficientes el operativo no se inicia (409)",
+  r.estado === 409 && String(r.datos?.error?.mensaje).includes("Gasas estériles"),
+  r,
+);
+r = await llamar("oper", "GET", "/api/insumos?busqueda=Gasas");
+const gasas = r.datos.filas[0];
+r = await llamar("oper", "POST", `/api/insumos/${gasas.id}/movimientos`, {
+  tipo: "ingreso", cantidad: 10, motivo: "Reposición (prueba de humo)",
+});
+verificar("ingreso de 10 paquetes de gasas", r.estado === 201 && r.datos.stock_actual === "12.00", r);
 r = await llamar("admin", "POST", `/api/operativos/${operativoHoy}/estado`, { estado: "en_curso" });
 verificar("inicio del operativo de hoy", r.estado === 200, r);
 r = await llamar("vet", "GET", "/api/procedimientos/turnos");

@@ -2,7 +2,7 @@ import { Op, type Transaction } from "sequelize";
 import type { TipoMovimiento } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import { aCentesimos, deCentesimos, formatearCantidad } from "@/lib/cantidades";
-import { Insumo, MovimientoInsumo, ProcedimientoInsumo, sequelize } from "@/lib/db";
+import { Insumo, MovimientoInsumo, ProcedimientoInsumo, RecetaInsumo, sequelize } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
 import type { Opcion, ParametrosListado, ResultadoPaginado } from "@/schemas/comun";
 import type {
@@ -62,10 +62,13 @@ export async function listarInsumos(parametros: ParametrosListadoInsumos): Promi
   return { filas: rows.map(aDto), total: count, pagina: parametros.pagina, tamanio: parametros.tamanio };
 }
 
-/** Insumos con stock disponible, para el formulario de procedimientos (F7). */
-export async function opcionesInsumos(): Promise<Opcion[]> {
+/**
+ * Insumos para las listas desplegables: con stock disponible (formulario de procedimientos, F7)
+ * o todos (`todos`), para cargar el consumo por procedimiento aunque hoy no haya stock.
+ */
+export async function opcionesInsumos(todos = false): Promise<Opcion[]> {
   const insumos = await Insumo.findAll({
-    where: { stock_actual: { [Op.gt]: 0 } },
+    where: todos ? {} : { stock_actual: { [Op.gt]: 0 } },
     order: [["nombre", "ASC"]],
   });
   return insumos.map((insumo) => ({
@@ -204,6 +207,13 @@ export async function actualizarInsumo(id: number, datos: DatosEditarInsumo): Pr
 export async function eliminarInsumo(id: number): Promise<void> {
   await sequelize.transaction(async (transaction) => {
     const insumo = await buscarPorId(Insumo, id, "El insumo no existe", { transaction });
+    // Un insumo de la receta no se elimina: dejaría sin sentido el cálculo de insumos necesarios.
+    const enRecetas = await RecetaInsumo.count({ where: { insumo_id: id }, transaction });
+    if (enRecetas > 0) {
+      throw new ReglaNegocioError(
+        "No se puede eliminar el insumo porque forma parte del consumo por procedimiento: quítelo antes de esa receta",
+      );
+    }
     const [movimientos, usos] = await Promise.all([
       MovimientoInsumo.count({ where: { insumo_id: id }, transaction }),
       ProcedimientoInsumo.count({ where: { insumo_id: id }, transaction }),

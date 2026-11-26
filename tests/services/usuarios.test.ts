@@ -82,7 +82,7 @@ describe("actualizar usuario", () => {
   it("impide quitar el rol veterinario a un usuario vinculado a personal", async () => {
     const admin = await adminSemilla();
     const vet = await crearUsuarioPrueba({ rol: "veterinario" });
-    await Veterinario.create({ tipo: "veterinario", nombre: "Luis", apellido: "Gómez", matricula: "MV-100", usuario_id: vet.id });
+    await Veterinario.create({ tipo: "veterinario", nombre: "Luis", apellido: "Gómez", matricula: "MP-0100", usuario_id: vet.id });
     await expect(
       actualizarUsuario(
         vet.id,

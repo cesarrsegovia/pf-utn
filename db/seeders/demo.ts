@@ -1,12 +1,12 @@
 import bcrypt from "bcryptjs";
 import { aCentesimos, deCentesimos, formatearCantidad } from "@/lib/cantidades";
 import {
-  incluyeCastracion, incluyeChipeo, MOTIVOS_CANCELACION, TIPOS_PROCEDIMIENTO,
-  type EstadoOperativo, type EstadoTurno, type NombreRol, type TipoProcedimiento,
+  incluyeCastracion, incluyeChipeo, MOTIVOS_CANCELACION, TIPOS_PROCEDIMIENTO, TIPOS_RECETA,
+  type EstadoOperativo, type EstadoTurno, type NombreRol, type TipoProcedimiento, type TipoReceta,
 } from "@/lib/constantes";
 import {
   Animal, HistorialClinico, Insumo, MovimientoInsumo, Operativo, OperativoVeterinario, Procedimiento,
-  ProcedimientoInsumo, ReporteAvistamiento, Rol, sequelize, Turno, Usuario, Vecino, Veterinario, Zona,
+  ProcedimientoInsumo, RecetaInsumo, ReporteAvistamiento, Rol, sequelize, Turno, Usuario, Vecino, Veterinario, Zona,
 } from "@/lib/db";
 import { hoyLocal, instanteLocal, MS_POR_HORA, sumarDias } from "@/lib/fechas";
 import { redactarDescripcion } from "@/services/procedimientos";
@@ -79,8 +79,9 @@ const INSUMOS_DEMO = [
   { clave: "sutura", nombre: "Sutura absorbible", unidad: "unidades", inicial: 120, minimo: 20 },
   { clave: "microchip", nombre: "Microchip", unidad: "unidades", inicial: 80, minimo: 20 },
   { clave: "guantes", nombre: "Guantes de látex", unidad: "pares", inicial: 200, minimo: 40 },
-  // Sin consumo y con stock por debajo del mínimo: aparece en "Insumos bajo el mínimo".
-  { clave: "gasas", nombre: "Gasas estériles", unidad: "paquetes", inicial: 15, minimo: 20 },
+  // Sin consumo pasado y bajo el mínimo. Con 2 paquetes no alcanza para las 4 castraciones del
+  // operativo de hoy: muestra el bloqueo de inicio hasta registrar un ingreso (revisión docente).
+  { clave: "gasas", nombre: "Gasas estériles", unidad: "paquetes", inicial: 2, minimo: 20 },
 ] as const;
 type ClaveInsumo = (typeof INSUMOS_DEMO)[number]["clave"];
 
@@ -96,6 +97,15 @@ function usosDe(tipo: TipoProcedimiento): Array<[ClaveInsumo, number]> {
     ["guantes", 1],
   ];
 }
+
+/**
+ * Consumo por procedimiento de la demo (receta). Coincide con lo que consumieron los
+ * procedimientos pasados y suma un paquete de gasas por castración.
+ */
+const RECETA_DEMO: Record<TipoReceta, Array<[ClaveInsumo, number]>> = {
+  castracion: [["ketamina", 2.5], ["xilacina", 1], ["sutura", 1], ["guantes", 1], ["gasas", 1]],
+  chipeo: [["microchip", 1], ["guantes", 1]],
+};
 
 /** Vecinos: los primeros 28 son tutores habituales; luego el de prueba de correo y uno dado de baja. */
 const CANTIDAD_VECINOS = 30;
@@ -242,13 +252,13 @@ export async function sembrarDatosDemo(): Promise<void> {
     const usuarioMartin = await crearUsuario(USUARIOS_DEMO.veterinario, "veterinario");
     const ana = await Veterinario.create(
       {
-        tipo: "veterinario", nombre: "Ana", apellido: "Ríos", matricula: "MV-1201",
+        tipo: "veterinario", nombre: "Ana", apellido: "Ríos", matricula: "MP-1201",
         especialidad: "Cirugía de pequeños animales", telefono: "2964401201", usuario_id: usuarioAna.id,
       },
       opciones,
     );
     const martin = await Veterinario.create(
-      { tipo: "veterinario", nombre: "Martín", apellido: "Sosa", matricula: "MV-1302", telefono: "2964401302", usuario_id: usuarioMartin.id },
+      { tipo: "veterinario", nombre: "Martín", apellido: "Sosa", matricula: "MP-1302", telefono: "2964401302", usuario_id: usuarioMartin.id },
       opciones,
     );
     const carla = await Veterinario.create(
@@ -480,6 +490,16 @@ export async function sembrarDatosDemo(): Promise<void> {
     // 11) Stock final de cada insumo (ingreso inicial menos los egresos de los procedimientos).
     for (const [clave, insumo] of insumos) {
       await insumo.update({ stock_actual: deCentesimos(stock.get(clave)!) }, opciones);
+    }
+
+    // 12) Consumo por procedimiento: con él se calculan los insumos necesarios de cada operativo.
+    for (const tipo of TIPOS_RECETA) {
+      for (const [clave, cantidad] of RECETA_DEMO[tipo]) {
+        await RecetaInsumo.create(
+          { tipo, insumo_id: insumos.get(clave)!.id, cantidad: deCentesimos(aCentesimos(cantidad)) },
+          opciones,
+        );
+      }
     }
   });
 }

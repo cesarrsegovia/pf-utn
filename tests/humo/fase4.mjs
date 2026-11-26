@@ -94,7 +94,7 @@ r = await llamar("admin", "POST", "/api/usuarios", {
 });
 verificar("alta de usuario veterinario", r.estado === 201, r);
 r = await llamar("admin", "POST", "/api/personal", {
-  tipo: "veterinario", nombre: "Vera", apellido: "Humo", matricula: `H${sufijo}`, especialidad: "", telefono: "",
+  tipo: "veterinario", nombre: "Vera", apellido: "Humo", matricula: `MP-${sufijo.slice(-4)}`, especialidad: "", telefono: "",
   activo: true, usuario_id: r.datos.id,
 });
 verificar("alta de personal vinculado", r.estado === 201, r);

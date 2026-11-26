@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import useSWR from "swr";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AreaTexto } from "@/components/comunes/area-texto";
@@ -13,17 +14,18 @@ import { SelectOpciones } from "@/components/comunes/select-opciones";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { llamarApi } from "@/lib/cliente-api";
+import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { incluyeChipeo, TIPOS_PROCEDIMIENTO, tipoIncluido } from "@/lib/constantes";
 import { ETIQUETAS_TIPO_PROCEDIMIENTO } from "@/lib/etiquetas";
 import { mostrarErrorFormulario } from "@/lib/formularios";
+import { insumosDeReceta, type RecetasDto } from "@/lib/recetas";
 import { esquemaProcedimiento, type DatosProcedimiento } from "@/schemas/procedimientos";
 import type { TurnoDto } from "@/services/turnos";
 
 /**
  * Registro de procedimiento (F7). Solo ofrece los tipos incluidos en lo solicitado, pide el
- * chip si corresponde y una lista de insumos usados. Antes de enviar pide confirmación,
- * porque la operación no se puede deshacer.
+ * chip si corresponde y una lista de insumos usados, precargada con el consumo por procedimiento.
+ * Antes de enviar pide confirmación, porque la operación no se puede deshacer.
  */
 export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   turno: TurnoDto;
@@ -42,6 +44,14 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   });
   const insumos = useFieldArray({ control, name: "insumos" });
   const tipo = useWatch({ control, name: "tipo" });
+
+  // Precarga los insumos del consumo por procedimiento del tipo elegido; el veterinario puede ajustarlos.
+  const { replace } = insumos;
+  // Sin revalidar al volver el foco: una receta que cambia en el servidor no debe pisar lo ya editado.
+  const { data: recetas } = useSWR<RecetasDto>("/api/insumos/receta", obtenerJson, { revalidateOnFocus: false });
+  useEffect(() => {
+    if (recetas) replace(insumosDeReceta(recetas, tipo));
+  }, [recetas, tipo, replace]);
   const [porConfirmar, setPorConfirmar] = useState<DatosProcedimiento | null>(null);
 
   /** Envía los datos ya validados y confirmados. */
@@ -94,6 +104,9 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
 
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Insumos usados</legend>
+            <p className="text-xs text-muted-foreground">
+              Se precargan con el consumo por procedimiento. Ajuste las cantidades si usó otras.
+            </p>
             {insumos.fields.length === 0 && (
               <p className="text-sm text-muted-foreground">Sin insumos. Agregue los que se usaron.</p>
             )}

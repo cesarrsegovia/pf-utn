@@ -17,6 +17,7 @@ import { formatearCantidad } from "@/lib/cantidades";
 import { llamarApi } from "@/lib/cliente-api";
 import { mensajeDeError } from "@/lib/formularios";
 import type { InsumoDto } from "@/services/insumos";
+import { ConsumoProcedimientos } from "./consumo-procedimientos";
 import { FormularioInsumo } from "./formulario-insumo";
 
 /** Badge de alerta de stock: rojo si el stock actual está en o por debajo del mínimo. */
@@ -25,7 +26,11 @@ export function BadgeStock({ insumo }: { insumo: InsumoDto }) {
 }
 
 /** Pantalla de F6: listado con alerta de stock bajo, alta, edición y baja. El nombre abre el detalle. */
-export function GestionInsumos({ puedeGestionar }: { puedeGestionar: boolean }) {
+export function GestionInsumos({ puedeGestionar, puedeEditarReceta }: {
+  puedeGestionar: boolean;
+  /** Solo el administrador edita el consumo por procedimiento. */
+  puedeEditarReceta: boolean;
+}) {
   const listado = useListado<InsumoDto>("/api/insumos", { stock: "todos" });
   const edicion = useEdicion<InsumoDto>();
 
@@ -84,6 +89,7 @@ export function GestionInsumos({ puedeGestionar }: { puedeGestionar: boolean }) 
           />
         }
       />
+      <ConsumoProcedimientos puedeEditar={puedeEditarReceta} />
 
       {edicion.formulario && (
         <FormularioInsumo

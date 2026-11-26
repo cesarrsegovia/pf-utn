@@ -4,7 +4,7 @@ import { requerirSesion } from "@/lib/sesion";
 import { esquemaEstadoOperativo } from "@/schemas/operativos";
 import { cambiarEstadoOperativo } from "@/services/operativos";
 
-/** POST /api/operativos/:id/estado — iniciar ({ estado: "en_curso" }) o finalizar ({ estado: "realizado" }). */
+/** POST /api/operativos/:id/estado — { estado }: "en_curso" (iniciar o reanudar), "pausado", "realizado" (finalizar) o "suspendido". */
 export const POST = manejarApi<ContextoId>(async (request, { params }) => {
   await requerirSesion("operativos:gestionar");
   const id = await leerId(params);

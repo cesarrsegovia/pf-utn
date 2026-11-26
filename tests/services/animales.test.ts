@@ -80,3 +80,41 @@ describe("eliminar animales", () => {
     expect(await Animal.findByPk(sinTurno.id)).toBeNull();
   });
 });
+
+describe("castración y chip registrados (revisión docente)", () => {
+  const CHIP = "985112003456789";
+
+  it("permite el alta de un animal ya castrado y con chip", async () => {
+    const vecino = await crearVecinoPrueba();
+    await expect(crearAnimal(datosAnimal(vecino.id, { castrado: true, numero_chip: CHIP }))).resolves.toMatchObject({
+      castrado: true,
+      numero_chip: CHIP,
+    });
+  });
+
+  it("no revierte la castración ni cambia o borra el chip desde la ficha", async () => {
+    const vecino = await crearVecinoPrueba();
+    const animal = await crearAnimal(datosAnimal(vecino.id, { castrado: true, numero_chip: CHIP }));
+    await expect(actualizarAnimal(animal.id, datosAnimal(vecino.id, { castrado: false, numero_chip: "" }))).rejects.toMatchObject({
+      campos: {
+        castrado: "La castración ya registrada no se puede revertir",
+        numero_chip: "El chip ya registrado no se puede modificar",
+      },
+    });
+    await expect(
+      actualizarAnimal(animal.id, datosAnimal(vecino.id, { castrado: true, numero_chip: "985112000000001" })),
+    ).rejects.toMatchObject({ campos: { numero_chip: "El chip ya registrado no se puede modificar" } });
+    // Los demás datos se siguen pudiendo editar.
+    await expect(
+      actualizarAnimal(animal.id, datosAnimal(vecino.id, { nombre: "Toby", castrado: true, numero_chip: CHIP })),
+    ).resolves.toMatchObject({ nombre: "Toby" });
+  });
+
+  it("permite registrar en la ficha la castración o el chip que faltaban", async () => {
+    const vecino = await crearVecinoPrueba();
+    const animal = await crearAnimal(datosAnimal(vecino.id));
+    await expect(
+      actualizarAnimal(animal.id, datosAnimal(vecino.id, { castrado: true, numero_chip: CHIP })),
+    ).resolves.toMatchObject({ castrado: true, numero_chip: CHIP });
+  });
+});

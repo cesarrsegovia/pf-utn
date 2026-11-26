@@ -1,19 +1,21 @@
 import { Op, type Includeable, type Transaction } from "sequelize";
 import {
   ESTADOS_TURNO_ACTIVOS, ESTADOS_TURNO_CON_CUPO, esTurnoActivo, incluyeCastracion, incluyeChipeo,
-  type EstadoOperativo, type EstadoTurno, type TipoProcedimiento,
+  MINUTOS_TOLERANCIA_TURNO_EN_CURSO, type EstadoOperativo, type EstadoTurno, type TipoProcedimiento,
 } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import { Animal, Operativo, sequelize, Turno, Vecino } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
 import { ETIQUETAS_ESTADO_OPERATIVO, ETIQUETAS_ESTADO_TURNO, nombreAnimal } from "@/lib/etiquetas";
-import { horaCorta, hoyLocal, instanteLocal } from "@/lib/fechas";
+import { horaCorta, hoyLocal, instanteLocal, MS_POR_MINUTO } from "@/lib/fechas";
+import { sumarConsumos } from "@/lib/recetas";
 import type { ResultadoPaginado } from "@/schemas/comun";
 import type {
   DatosCancelarTurno, DatosReprogramarTurno, DatosSolicitarTurno, ParametrosListadoTurnos,
 } from "@/schemas/turnos";
 import { buscarPorId, exigirReferencia, paginacion } from "./comun";
 import { anularAvisosPendientes, cargarTurnoNotificable, notificar, programarRecordatorio } from "./notificaciones";
+import { consumoDeOperativo, consumoDeProcedimiento, exigirStockSuficiente } from "./recetas";
 
 /** Representación pública de un turno (F3), con los datos del animal, tutor y operativo. */
 export interface TurnoDto {
@@ -171,9 +173,11 @@ function exigirActivo(turno: Turno, accion: string): void {
 }
 
 /**
- * Verifica que el operativo (ya bloqueado) admita un turno en ese horario: estado programado,
- * horario dentro de la franja, instante futuro y cupo disponible. `excluirTurnoId` descuenta
- * el turno que se está reprogramando (no compite consigo mismo por el cupo).
+ * Verifica que el operativo (ya bloqueado) admita un turno en ese horario: programado o en
+ * curso, horario dentro de la franja, no vencido y con cupo disponible. En un operativo en
+ * curso se atiende al vecino que se acerca: el horario puede ser el actual, con una tolerancia
+ * de `MINUTOS_TOLERANCIA_TURNO_EN_CURSO`. `excluirTurnoId` descuenta el turno que se está
+ * reprogramando (no compite consigo mismo por el cupo).
  */
 async function validarDisponibilidad(
   operativo: Operativo,
@@ -181,7 +185,7 @@ async function validarDisponibilidad(
   transaction: Transaction,
   excluirTurnoId?: number,
 ): Promise<void> {
-  if (operativo.estado !== "programado") {
+  if (operativo.estado !== "programado" && operativo.estado !== "en_curso") {
     throw new ReglaNegocioError(
       `El operativo no admite turnos: está ${ETIQUETAS_ESTADO_OPERATIVO[operativo.estado as EstadoOperativo].toLowerCase()}`,
     );
@@ -193,7 +197,8 @@ async function validarDisponibilidad(
       horario: `El horario debe estar entre las ${inicio} y las ${fin}`,
     });
   }
-  if (instanteLocal(operativo.fecha, horario) <= new Date()) {
+  const tolerancia = operativo.estado === "en_curso" ? MINUTOS_TOLERANCIA_TURNO_EN_CURSO * MS_POR_MINUTO : 0;
+  if (instanteLocal(operativo.fecha, horario).getTime() + tolerancia <= Date.now()) {
     throw new ValidacionError("Revise los datos ingresados", { horario: "El horario del turno ya pasó" });
   }
   const ocupados = await Turno.count({
@@ -207,6 +212,23 @@ async function validarDisponibilidad(
   if (ocupados >= operativo.cupo_maximo) {
     throw new ReglaNegocioError("El operativo no tiene cupo disponible");
   }
+}
+
+/**
+ * En un operativo en curso, el stock debe alcanzar para sus turnos activos más el nuevo (o
+ * el que llega reprogramado desde otro operativo): no se da un turno que no se podrá atender.
+ */
+async function exigirStockParaTurnoNuevo(
+  operativo: Operativo,
+  tipo: TipoProcedimiento,
+  transaction: Transaction,
+): Promise<void> {
+  if (operativo.estado !== "en_curso") return;
+  const consumo = sumarConsumos(
+    await consumoDeOperativo(operativo.id, transaction),
+    await consumoDeProcedimiento(tipo, transaction),
+  );
+  await exigirStockSuficiente(consumo, "para atender este turno", transaction);
 }
 
 /**
@@ -236,17 +258,34 @@ async function validarAnimal(animal: Animal, tipo: TipoProcedimiento, transactio
   }
 }
 
-/** Solicitud de turno (F3): queda pendiente hasta que se confirma. No genera notificaciones. */
+/**
+ * Solicitud de turno (F3). En un operativo programado queda pendiente hasta que se confirma
+ * y no genera avisos. En uno en curso (vecino que se acerca sin turno previo) el stock debe
+ * alcanzar para atenderlo, y el turno nace confirmado con su aviso de confirmación (el
+ * recordatorio no aplica: el turno es inmediato).
+ */
 export async function solicitarTurno(datos: DatosSolicitarTurno): Promise<TurnoDto> {
   return sequelize.transaction(async (transaction) => {
     const operativo = await bloquearOperativo(datos.operativo_id, transaction);
     const animal = await exigirReferencia(Animal, datos.animal_id, "animal_id", "El animal seleccionado no existe", transaction);
     await validarAnimal(animal, datos.tipo_solicitado, transaction);
     await validarDisponibilidad(operativo, datos.horario, transaction);
+    await exigirStockParaTurnoNuevo(operativo, datos.tipo_solicitado, transaction);
+    const enCurso = operativo.estado === "en_curso";
     const turno = await Turno.create(
-      { horario: datos.horario, tipo_solicitado: datos.tipo_solicitado, animal_id: animal.id, operativo_id: operativo.id },
+      {
+        horario: datos.horario,
+        tipo_solicitado: datos.tipo_solicitado,
+        estado: enCurso ? "confirmado" : "pendiente",
+        animal_id: animal.id,
+        operativo_id: operativo.id,
+      },
       { transaction },
     );
+    if (enCurso) {
+      const notificable = await cargarTurnoNotificable(turno.id, transaction);
+      await notificar(notificable, "confirmacion", transaction);
+    }
     return obtenerTurnoDto(turno.id, transaction);
   });
 }
@@ -286,6 +325,10 @@ export async function reprogramarTurno(id: number, datos: DatosReprogramarTurno)
       });
     }
     await validarDisponibilidad(destino, datos.horario, transaction, turno.id);
+    // Si llega a un operativo en curso desde otro, también se suma a sus insumos necesarios.
+    if (turno.operativo_id !== destino.id) {
+      await exigirStockParaTurnoNuevo(destino, turno.tipo_solicitado, transaction);
+    }
     await turno.update({ operativo_id: destino.id, horario: datos.horario }, { transaction });
 
     await anularAvisosPendientes([id], transaction);

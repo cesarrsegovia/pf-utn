@@ -42,8 +42,11 @@ export const esquemaCancelarOperativo = z.object({
 });
 export type DatosCancelarOperativo = z.infer<typeof esquemaCancelarOperativo>;
 
-/** Cambio de estado manual: iniciar (en curso) o finalizar (realizado). */
+/**
+ * Cambio de estado manual: iniciar o reanudar ("en_curso"), pausar ("pausado"), finalizar
+ * ("realizado") o suspender por falta de insumos ("suspendido": termina en realizado).
+ */
 export const esquemaEstadoOperativo = z.object({
-  estado: z.enum(["en_curso", "realizado"], "Estado no válido"),
+  estado: z.enum(["en_curso", "pausado", "realizado", "suspendido"], "Estado no válido"),
 });
 export type DatosEstadoOperativo = z.infer<typeof esquemaEstadoOperativo>;

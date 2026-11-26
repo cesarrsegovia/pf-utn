@@ -6,6 +6,7 @@ import {
 import type { DatosProcedimiento } from "@/schemas/procedimientos";
 import { crearInsumo } from "@/services/insumos";
 import { registrarProcedimiento, turnosParaAtender } from "@/services/procedimientos";
+import { reemplazarReceta } from "@/services/recetas";
 import { reiniciarDatos } from "../helpers/bd";
 import {
   adminSemilla, crearAnimalPrueba, crearNotificacionPrueba, crearOperativoPrueba, crearTurnoPrueba,
@@ -188,5 +189,26 @@ describe("turnos para atender", () => {
     const bloqueado = await turnosParaAtender(sinPersonal.id);
     expect(bloqueado).toMatchObject({ habilitado: false, turnos: [] });
     expect(bloqueado.motivo).toContain("no está vinculado");
+  });
+});
+
+describe("insumos de la receta (revisión docente)", () => {
+  it("no registra el procedimiento si el stock no cubre la receta, aunque no se carguen esos insumos", async () => {
+    const e = await escenario();
+    const admin = await adminSemilla();
+    const guantes = await crearInsumo({ nombre: "Guantes", unidad: "pares", stock_minimo: 0, stock_inicial: 0 }, admin.id);
+    await reemplazarReceta("castracion", { items: [{ insumo_id: guantes.id, cantidad: 1 }] });
+    await expect(registrarProcedimiento(e.datos, e.usuario.id)).rejects.toThrow(
+      "No hay insumos suficientes para la castración y chipeo: faltan 1,00 pares de Guantes",
+    );
+    await esperarSinCambios(e);
+  });
+
+  it("no registra procedimientos en un operativo pausado", async () => {
+    const e = await escenario();
+    await e.operativo.update({ estado: "pausado" });
+    await expect(registrarProcedimiento(e.datos, e.usuario.id)).rejects.toThrow(
+      "El operativo debe estar en curso (está pausado)",
+    );
   });
 });

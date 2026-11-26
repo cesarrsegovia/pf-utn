@@ -26,11 +26,13 @@ import { FormularioTurno } from "./formulario-turno";
  * Se usa en la página de turnos y, filtrado por `operativoId`, en el detalle de un operativo;
  * `onCambio` avisa a la pantalla contenedora para refrescar datos dependientes (ej.: el cupo).
  */
-export function ListadoTurnos({ operativoId, puedeGestionar, permitirAlta = true, onCambio }: {
+export function ListadoTurnos({ operativoId, puedeGestionar, permitirAlta = true, altaEnCurso = false, onCambio }: {
   operativoId?: number;
   puedeGestionar: boolean;
   /** Muestra "Nuevo turno" (en el detalle, solo si el operativo admite turnos). */
   permitirAlta?: boolean;
+  /** El operativo del detalle está en curso: el turno nuevo se da para ahora y queda confirmado. */
+  altaEnCurso?: boolean;
   onCambio?: () => void;
 }) {
   const listado = useListado<TurnoDto>("/api/turnos", {
@@ -132,7 +134,12 @@ export function ListadoTurnos({ operativoId, puedeGestionar, permitirAlta = true
       />
 
       {nuevo && (
-        <FormularioTurno operativoId={operativoId} onCerrar={() => setNuevo(false)} onGuardado={alGuardar(() => setNuevo(false))} />
+        <FormularioTurno
+          operativoId={operativoId}
+          enCurso={altaEnCurso}
+          onCerrar={() => setNuevo(false)}
+          onGuardado={alGuardar(() => setNuevo(false))}
+        />
       )}
       {aReprogramar && (
         <FormularioReprogramar

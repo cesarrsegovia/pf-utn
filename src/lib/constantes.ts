@@ -16,7 +16,8 @@ export type CondicionAnimal = (typeof CONDICIONES_ANIMAL)[number];
 export const TIPOS_PERSONAL = ["veterinario", "auxiliar"] as const;
 export type TipoPersonal = (typeof TIPOS_PERSONAL)[number];
 
-export const ESTADOS_OPERATIVO = ["programado", "en_curso", "realizado", "cancelado"] as const;
+/** `pausado`: el operativo en curso se detuvo (por ejemplo, por falta de insumos) y puede reanudarse. */
+export const ESTADOS_OPERATIVO = ["programado", "en_curso", "pausado", "realizado", "cancelado"] as const;
 export type EstadoOperativo = (typeof ESTADOS_OPERATIVO)[number];
 
 /** Se usa tanto para el tipo solicitado en un turno como para el procedimiento realizado. */
@@ -50,6 +51,8 @@ export const MOTIVOS_CANCELACION = {
   noSePresento: "No se presentó",
   /** F4: el administrador canceló el operativo (su motivo queda en el operativo). */
   operativoCancelado: "Cancelación del operativo",
+  /** El operativo se suspendió porque no alcanzaban los insumos (revisión docente). */
+  faltaInsumos: "Suspendido por falta de insumos",
 } as const;
 
 /** Estados de turno que ocupan un lugar del cupo del operativo (los cancelados lo liberan). */
@@ -99,3 +102,34 @@ export function tipoIncluido(realizado: TipoProcedimiento, solicitado: TipoProce
   );
 }
 
+/**
+ * Procedimientos simples con consumo de insumos propio (receta). "Castración y chipeo"
+ * no tiene receta: suma las dos (ver `componentesDe`).
+ */
+export const TIPOS_RECETA = ["castracion", "chipeo"] as const;
+export type TipoReceta = (typeof TIPOS_RECETA)[number];
+
+/** Procedimientos simples que componen un tipo solicitado o realizado. */
+export function componentesDe(tipo: TipoProcedimiento): TipoReceta[] {
+  return TIPOS_RECETA.filter((simple) => (simple === "castracion" ? incluyeCastracion(tipo) : incluyeChipeo(tipo)));
+}
+
+/**
+ * Procedimientos que todavía se le pueden solicitar a un animal: lo ya hecho no se repite
+ * (un animal castrado no se vuelve a castrar y uno con chip no recibe otro).
+ */
+export function tiposPendientes(animal: { castrado: boolean; numero_chip: string | null }): TipoProcedimiento[] {
+  return TIPOS_PROCEDIMIENTO.filter(
+    (tipo) => !(incluyeCastracion(tipo) && animal.castrado) && !(incluyeChipeo(tipo) && animal.numero_chip),
+  );
+}
+
+/** Matrícula profesional: prefijo fijo seguido de exactamente 4 números (ej.: "MP-1234"). */
+export const PREFIJO_MATRICULA = "MP-";
+export const FORMATO_MATRICULA = /^MP-\d{4}$/;
+
+/**
+ * Tolerancia (en minutos) para el horario de un turno dado en un operativo en curso: el
+ * vecino que se acerca se atiende "ahora", y el formulario precarga la hora actual.
+ */
+export const MINUTOS_TOLERANCIA_TURNO_EN_CURSO = 2;

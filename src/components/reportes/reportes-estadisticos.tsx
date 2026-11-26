@@ -85,7 +85,7 @@ function IndicadorCumplimiento({ cumplimiento }: { cumplimiento: ReporteEstadist
       titulo="Cumplimiento de operativos"
       descripcion={
         "Realizados / (realizados + cancelados), sobre los operativos con fecha ya pasada. " +
-        `Sin cerrar (programados o en curso con fecha pasada, no entran en el cálculo): ${cumplimiento.sin_cerrar}.`
+        `Sin cerrar (programados, en curso o pausados con fecha pasada, no entran en el cálculo): ${cumplimiento.sin_cerrar}.`
       }
       valor={formatearPorcentaje(cumplimiento.porcentaje)}
     >

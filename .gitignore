@@ -6,6 +6,9 @@
 /out/
 next-env.d.ts
 
+# Datos de PostgreSQL embebido (npm run dev / db:*)
+/.pgdata/
+
 # Producción
 /build
 

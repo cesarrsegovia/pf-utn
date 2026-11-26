@@ -134,6 +134,24 @@ async function validarAnimal(
   return tutor.id;
 }
 
+/**
+ * Lo ya realizado no se deshace desde la ficha (revisión docente): un animal castrado no
+ * vuelve a "sin castrar" y un chip registrado no se cambia ni se borra. Así no se puede
+ * pedir una segunda castración ni colocar un segundo chip.
+ */
+function exigirProcedimientosIrreversibles(animal: Animal, datos: DatosAnimal): void {
+  const campos: Record<string, string> = {};
+  if (animal.castrado && !datos.castrado) {
+    campos.castrado = "La castración ya registrada no se puede revertir";
+  }
+  if (animal.numero_chip && nuloSiVacio(datos.numero_chip) !== animal.numero_chip) {
+    campos.numero_chip = "El chip ya registrado no se puede modificar";
+  }
+  if (Object.keys(campos).length > 0) {
+    throw new ValidacionError("Revise los datos ingresados", campos);
+  }
+}
+
 /** Convierte los datos del formulario en los atributos del modelo. */
 function aAtributos(datos: DatosAnimal, vecinoId: number | null) {
   return {
@@ -161,6 +179,7 @@ export async function crearAnimal(datos: DatosAnimal): Promise<AnimalDto> {
 export async function actualizarAnimal(id: number, datos: DatosAnimal): Promise<AnimalDto> {
   return sequelize.transaction(async (transaction) => {
     const animal = await buscarAnimal(id, transaction);
+    exigirProcedimientosIrreversibles(animal, datos);
     const vecinoId = await validarAnimal(datos, transaction, animal);
     await animal.update(aAtributos(datos, vecinoId), { transaction });
     return aDto(await buscarAnimal(id, transaction));

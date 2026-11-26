@@ -115,7 +115,7 @@ export async function crearPersonalPrueba(opciones: { activo?: boolean } = {}): 
     tipo: "veterinario",
     nombre: "Personal",
     apellido: `Prueba ${secuencia}`,
-    matricula: `MP-${secuencia}`,
+    matricula: `MP-${String(secuencia).padStart(4, "0")}`,
     activo: opciones.activo ?? true,
   });
 }
@@ -149,7 +149,7 @@ export async function crearVeterinarioConUsuario(
     tipo: opciones.tipo ?? "veterinario",
     nombre: "Veterinaria",
     apellido: `Prueba ${secuencia}`,
-    matricula: opciones.matricula === undefined ? `MP-${secuencia}` : opciones.matricula,
+    matricula: opciones.matricula === undefined ? `MP-${String(secuencia).padStart(4, "0")}` : opciones.matricula,
     usuario_id: usuario.id,
   });
   return { usuario, personal };

@@ -11,6 +11,7 @@ import type { DatosProcedimiento } from "@/schemas/procedimientos";
 import { nuloSiVacio } from "./comun";
 import { descontarPorProcedimiento } from "./insumos";
 import { anularAvisosPendientes } from "./notificaciones";
+import { consumoDeProcedimiento, exigirStockSuficiente } from "./recetas";
 import { listarTurnosAtendibles, type TurnoDto } from "./turnos";
 
 /** Resultado del registro de un procedimiento (F7). */
@@ -142,27 +143,35 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
       await exigirChipLibre(chip, transaction);
     }
 
-    // 5) Procedimiento.
+    // 5) Receta: sin stock para el consumo del procedimiento no se puede realizar, aunque se
+    //    quiten insumos de la lista (por ejemplo, castrar sin guantes; revisión docente).
+    await exigirStockSuficiente(
+      await consumoDeProcedimiento(datos.tipo, transaction),
+      `para la ${ETIQUETAS_TIPO_PROCEDIMIENTO[datos.tipo].toLowerCase()}`,
+      transaction,
+    );
+
+    // 6) Procedimiento.
     const observaciones = nuloSiVacio(datos.observaciones);
     const procedimiento = await Procedimiento.create(
       { tipo: datos.tipo, observaciones, numero_chip_colocado: chip, turno_id: turno.id, veterinario_id: veterinario.id },
       { transaction },
     );
 
-    // 6) Insumos: stock, uso y egreso (lanza "Stock insuficiente de …" si no alcanza).
+    // 7) Insumos: stock, uso y egreso (lanza "Stock insuficiente de …" si no alcanza).
     const insumos = await descontarPorProcedimiento(datos.insumos, procedimiento.id, usuarioId, transaction);
 
-    // 7) Animal: castrado y/o chip.
+    // 8) Animal: castrado y/o chip.
     await animal.update(
       { ...(incluyeCastracion(datos.tipo) ? { castrado: true } : {}), ...(chip ? { numero_chip: chip } : {}) },
       { transaction },
     );
 
-    // 8) Turno completado y avisos pendientes anulados.
+    // 9) Turno completado y avisos pendientes anulados.
     await turno.update({ estado: "completado" }, { transaction });
     await anularAvisosPendientes([turno.id], transaction);
 
-    // 9) Historial clínico (último paso: si falla, se revierte todo lo anterior).
+    // 10) Historial clínico (último paso: si falla, se revierte todo lo anterior).
     const descripcion = redactarDescripcion(datos.tipo, veterinario, chip, insumos, observaciones);
     await HistorialClinico.create({ descripcion, procedimiento_id: procedimiento.id }, { transaction });
 
