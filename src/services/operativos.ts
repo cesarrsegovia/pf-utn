@@ -15,7 +15,7 @@ import type {
 } from "@/schemas/operativos";
 import { buscarPorId, exigirReferencia, paginacion } from "./comun";
 import { anularAvisosPendientes, cargarTurnoNotificable, notificar, programarRecordatorio } from "./notificaciones";
-import { consumoDeOperativo, exigirStockSuficiente } from "./recetas";
+import { compararConStock, consumoDeOperativo, exigirStockSuficiente } from "./recetas";
 
 /** Representación pública de un operativo (F4). El cupo ocupado se calcula en la base. */
 export interface OperativoDto {
@@ -447,13 +447,26 @@ export async function cancelarOperativo(
 }
 
 /**
+ * Suspender es por falta de insumos: exige que el stock no alcance para los turnos que quedan
+ * o, si está pausado, que el mínimo impida reanudarlo. Si no falta nada, corresponde finalizar.
+ */
+async function exigirMotivoDeSuspension(operativo: Operativo, transaction: Transaction): Promise<void> {
+  const insumos = await compararConStock(await consumoDeOperativo(operativo.id, transaction), transaction, true);
+  const faltaStock = insumos.some((item) => Number(item.faltante) > 0);
+  const bloqueadoPorMinimo = operativo.estado === "pausado" && insumos.some((item) => item.bajo_minimo);
+  if (!faltaStock && !bloqueadoPorMinimo) {
+    throw new ReglaNegocioError("No se puede suspender por falta de insumos: el stock alcanza para los turnos que quedan");
+  }
+}
+
+/**
  * Cambios de estado manuales (F4 y revisión docente):
  * - en_curso: inicia un operativo programado (solo el día programado) o reanuda uno pausado.
  *   En ambos casos el stock debe cubrir los insumos de los turnos activos.
  * - pausado: detiene un operativo en curso (sin procedimientos ni turnos nuevos).
  * - realizado: finaliza un operativo en curso o pausado; los turnos activos se cancelan
  *   con "No se presentó" (sin aviso, como hasta ahora).
- * - suspendido: termina antes de tiempo por falta de insumos. Queda suspendido, los turnos
+ * - suspendido: termina antes de tiempo porque faltan insumos. Queda suspendido, los turnos
  *   activos se cancelan con ese motivo y cada vecino con correo recibe el aviso.
  */
 export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOperativo): Promise<ResultadoCambioEstado> {
@@ -491,6 +504,9 @@ export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOpera
       throw new ReglaNegocioError(
         `Solo se puede ${datos.estado === "realizado" ? "finalizar" : "suspender"} un operativo en curso o pausado`,
       );
+    }
+    if (datos.estado === "suspendido") {
+      await exigirMotivoDeSuspension(operativo, transaction);
     }
     await operativo.update({ estado: datos.estado }, { transaction });
     if (datos.estado === "realizado") {

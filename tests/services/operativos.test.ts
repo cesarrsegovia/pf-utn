@@ -330,8 +330,9 @@ describe("estados con control de insumos (revisión docente)", () => {
   });
 
   it("suspender cancela los turnos activos por falta de insumos y avisa a los vecinos con correo", async () => {
-    const { operativo, turno } = await operativoConReceta(1);
+    const { operativo, turno, gasas, admin } = await operativoConReceta(1);
     await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await registrarMovimiento(gasas.id, { tipo: "egreso", cantidad: 1, motivo: "Uso en guardia" }, admin.id);
     expect(await cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).toEqual({ turnosCancelados: 1 });
     await turno.reload();
     expect([turno.estado, turno.motivo_cancelacion]).toEqual(["cancelado", MOTIVOS_CANCELACION.faltaInsumos]);
@@ -342,6 +343,26 @@ describe("estados con control de insumos (revisión docente)", () => {
     await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).rejects.toThrow(
       "Solo se puede suspender un operativo en curso o pausado",
     );
+  });
+
+  it("no se suspende por falta de insumos si el stock alcanza", async () => {
+    const { operativo, turno } = await operativoConReceta(1);
+    await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).rejects.toThrow(
+      "el stock alcanza para los turnos que quedan",
+    );
+    await turno.reload();
+    expect(turno.estado).toBe("confirmado");
+    expect((await Operativo.findByPk(operativo.id))!.estado).toBe("en_curso");
+  });
+
+  it("se puede suspender un operativo pausado que no puede reanudarse por el stock mínimo", async () => {
+    const { operativo, gasas, admin } = await operativoConReceta(3, 1);
+    await cambiarEstadoOperativo(operativo.id, { estado: "en_curso" });
+    await registrarMovimiento(gasas.id, { tipo: "egreso", cantidad: 2, motivo: "Uso en guardia" }, admin.id);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).rejects.toThrow("el stock alcanza");
+    await cambiarEstadoOperativo(operativo.id, { estado: "pausado" });
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).resolves.toEqual({ turnosCancelados: 1 });
   });
 
   it("las opciones de turnos incluyen los operativos en curso, no los pausados", async () => {

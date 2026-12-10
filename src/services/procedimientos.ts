@@ -11,7 +11,7 @@ import type { DatosProcedimiento } from "@/schemas/procedimientos";
 import { nuloSiVacio } from "./comun";
 import { descontarPorProcedimiento } from "./insumos";
 import { anularAvisosPendientes } from "./notificaciones";
-import { consumoDeProcedimiento, exigirStockSuficiente } from "./recetas";
+import { consumoDeProcedimiento, exigirInsumosDeReceta, exigirStockSuficiente } from "./recetas";
 import { listarTurnosAtendibles, type TurnoDto } from "./turnos";
 
 /** Resultado del registro de un procedimiento (F7). */
@@ -145,8 +145,9 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
 
     // 5) Receta: sin stock para el consumo del procedimiento no se puede realizar, aunque se
     //    quiten insumos de la lista (por ejemplo, castrar sin guantes; revisión docente).
+    const receta = await consumoDeProcedimiento(datos.tipo, transaction);
     await exigirStockSuficiente(
-      await consumoDeProcedimiento(datos.tipo, transaction),
+      receta,
       `para la ${ETIQUETAS_TIPO_PROCEDIMIENTO[datos.tipo].toLowerCase()}`,
       transaction,
     );
@@ -160,6 +161,9 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
 
     // 7) Insumos: stock, uso y egreso (lanza "Stock insuficiente de …" si no alcanza).
     const insumos = await descontarPorProcedimiento(datos.insumos, procedimiento.id, datos.tipo, usuarioId, transaction);
+
+    // Todo lo que pide la receta debe figurar entre lo usado; si falta algo se revierte lo anterior.
+    await exigirInsumosDeReceta(receta, datos.insumos, datos.tipo, transaction);
 
     // 8) Animal: castrado y/o chip.
     await animal.update(

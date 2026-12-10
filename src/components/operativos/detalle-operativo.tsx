@@ -172,9 +172,6 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
             {puedeGestionar && enMarcha && (
               <Button onClick={() => setAccion("realizado")}><CheckCircle2 /> Finalizar</Button>
             )}
-            {puedeGestionar && enMarcha && (
-              <Button variant="destructive" onClick={() => setAccion("suspendido")}><OctagonX /> Suspender</Button>
-            )}
             {puedeCancelar && operativo.estado === "programado" && (
               <Button variant="destructive" onClick={() => setCancelando(true)}><Ban /> Cancelar</Button>
             )}
@@ -189,7 +186,8 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
       </div>
 
       {/* Aviso único de stock (faltantes y bajo el mínimo): antes de iniciar (informativo)
-          o con el operativo en marcha (con acciones). */}
+          o con el operativo en marcha (con acciones). Suspender se ofrece solo acá, porque el
+          servidor lo acepta únicamente si faltan insumos. */}
       {avisarStock && operativo.estado === "programado" && (
         <AvisoFaltantes
           titulo={faltantes.length > 0 ? "Falta stock para iniciar este operativo." : "Hay insumos para reponer antes de iniciar."}

@@ -1,9 +1,9 @@
 import { Op, type Transaction } from "sequelize";
 import { aCentesimos, deCentesimos, formatearCantidad } from "@/lib/cantidades";
-import { ESTADOS_TURNO_ACTIVOS, type TipoProcedimiento, type TipoReceta } from "@/lib/constantes";
+import { ESTADOS_TURNO_ACTIVOS, incluyeChipeo, type TipoProcedimiento, type TipoReceta } from "@/lib/constantes";
 import { Insumo, Operativo, RecetaInsumo, sequelize, Turno } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
-import { consumoDe, sumarConsumos, type RecetasDto } from "@/lib/recetas";
+import { consumoDe, esInsumoMicrochip, sumarConsumos, type RecetasDto } from "@/lib/recetas";
 import type { DatosReceta } from "@/schemas/insumos";
 import { buscarPorId } from "./comun";
 
@@ -113,6 +113,35 @@ export async function compararConStock(
       bajo_minimo: disponible <= aCentesimos(insumo.stock_minimo),
       faltante: deCentesimos(Math.max(necesario - disponible, 0)),
     };
+  });
+}
+
+/**
+ * Exige que el procedimiento registre todos los insumos de su receta (por ejemplo, no se puede
+ * castrar sin cargar los guantes). La cantidad sí la ajusta el veterinario: la dosis depende
+ * del animal. Sin receta cargada no exige nada, y el microchip solo se pide si hay chipeo.
+ */
+export async function exigirInsumosDeReceta(
+  consumo: Map<number, number>,
+  usos: Array<{ insumo_id: number }>,
+  tipo: TipoProcedimiento,
+  transaction?: Transaction,
+): Promise<void> {
+  const usados = new Set(usos.map((uso) => uso.insumo_id));
+  const omitidos = [...consumo.keys()].filter((id) => !usados.has(id));
+  if (omitidos.length === 0) return;
+  const insumos = await Insumo.findAll({
+    attributes: ["nombre"],
+    where: { id: omitidos },
+    order: [["nombre", "ASC"]],
+    transaction,
+  });
+  const nombres = insumos
+    .map((insumo) => insumo.nombre)
+    .filter((nombre) => incluyeChipeo(tipo) || !esInsumoMicrochip(nombre));
+  if (nombres.length === 0) return;
+  throw new ValidacionError("Revise los datos ingresados", {
+    insumos: `Faltan insumos del procedimiento: ${nombres.join(", ")}`,
   });
 }
 

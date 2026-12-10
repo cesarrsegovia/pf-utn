@@ -99,7 +99,7 @@ export function GestionNotificaciones({ puedeGestionar, envioAutomatico }: { pue
         }
         acciones={
           puedeGestionar && (
-            <Button onClick={procesar} disabled={procesando}>
+            <Button onClick={procesar} disabled={procesando || !envioAutomatico}>
               <Send /> {procesando ? "Procesando…" : "Procesar pendientes"}
             </Button>
           )

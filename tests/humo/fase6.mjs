@@ -5,7 +5,7 @@
  * día (bloqueo de inicio por falta de gasas, reposición, iniciar el operativo, registrar un procedimiento, finalizar), la notificación al vecino
  * de prueba de correo, la página 404 y los títulos de pestaña.
  * Uso (desde la raíz del proyecto): node tests/humo/fase6.mjs [url-base]
- * Resultado esperado: "Prueba de humo de la Fase 6: OK (34 verificaciones)".
+ * Resultado esperado: "Prueba de humo de la Fase 6: OK (39 verificaciones)".
  */
 try {
   process.loadEnvFile(".env");
@@ -154,9 +154,19 @@ r = await llamar("vet", "POST", "/api/procedimientos", {
 verificar("el servidor rechaza mil pares de guantes por animal", r.estado === 400 && r.datos?.error?.campos?.["insumos.0.cantidad"]?.includes("3 pares"), r);
 r = await llamar("vet", "GET", `/api/insumos/${guantes.id}`);
 verificar("el consumo rechazado conserva el stock de guantes", r.datos.stock_actual === antesGuantes, r);
+r = await llamar("vet", "POST", "/api/procedimientos", { ...procedimiento, insumos: [{ insumo_id: ketamina.id, cantidad: 2.5 }] });
+verificar("el servidor exige todos los insumos de la receta", r.estado === 400 && r.datos?.error?.campos?.insumos?.includes("Guantes"), r);
+r = await llamar("oper", "POST", `/api/operativos/${operativoHoy}/estado`, { estado: "suspendido" });
+verificar("con stock suficiente no se suspende (409)", r.estado === 409, r);
+// Insumos de la receta completa: los guantes figuran en castración y en chipeo, se suman.
+r = await llamar("vet", "GET", "/api/insumos/receta");
+const receta = new Map();
+for (const item of [...r.datos.castracion, ...r.datos.chipeo]) {
+  receta.set(item.insumo_id, (receta.get(item.insumo_id) ?? 0) + Number(item.cantidad));
+}
 r = await llamar("vet", "POST", "/api/procedimientos", {
   ...procedimiento,
-  insumos: [{ insumo_id: ketamina.id, cantidad: 2.5 }, { insumo_id: microchip.id, cantidad: 1 }],
+  insumos: [...receta].map(([insumo_id, cantidad]) => ({ insumo_id, cantidad })),
 });
 verificar("registro del procedimiento (201)", r.estado === 201, r);
 r = await llamar("vet", "GET", `/api/insumos/${ketamina.id}`);

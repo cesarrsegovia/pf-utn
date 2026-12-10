@@ -247,6 +247,25 @@ describe("insumos de la receta (revisión docente)", () => {
     await esperarSinCambios(e);
   });
 
+  it("exige registrar todos los insumos de la receta, con la cantidad que ajuste el veterinario", async () => {
+    const e = await escenario();
+    await reemplazarReceta("castracion", {
+      items: [{ insumo_id: e.ketamina.id, cantidad: 2.5 }, { insumo_id: e.sutura.id, cantidad: 1 }],
+    });
+    const soloSutura = [{ insumo_id: e.sutura.id, cantidad: 1 }];
+    await expect(registrarProcedimiento({ ...e.datos, insumos: soloSutura }, e.usuario.id)).rejects.toMatchObject({
+      campos: { insumos: "Faltan insumos del procedimiento: Ketamina" },
+    });
+    await expect(registrarProcedimiento({ ...e.datos, insumos: [] }, e.usuario.id)).rejects.toMatchObject({
+      campos: { insumos: "Faltan insumos del procedimiento: Ketamina, Sutura" },
+    });
+    await esperarSinCambios(e);
+
+    // Una dosis menor a la de la receta es válida: depende del peso del animal.
+    await registrarProcedimiento({ ...e.datos, insumos: [{ insumo_id: e.ketamina.id, cantidad: 1 }, ...soloSutura] }, e.usuario.id);
+    expect((await Insumo.findByPk(e.ketamina.id))!.stock_actual).toBe("9.00");
+  });
+
   it("no registra procedimientos en un operativo pausado", async () => {
     const e = await escenario();
     await e.operativo.update({ estado: "pausado" });
