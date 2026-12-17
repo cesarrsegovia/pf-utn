@@ -2,7 +2,8 @@ import { Op, type Transaction } from "sequelize";
 import { incluyeChipeo, type TipoMovimiento, type TipoProcedimiento } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import {
-  aCentesimos, cantidadOpcional, deCentesimos, formatearCantidad, maximoInsumoPredeterminado, mensajeMaximoInsumo,
+  aCentesimos, cantidadOpcional, deCentesimos, formatearCantidad, MAXIMO_CANTIDAD, maximoInsumoPredeterminado,
+  mensajeMaximoInsumo,
 } from "@/lib/cantidades";
 import { Insumo, MovimientoInsumo, ProcedimientoInsumo, RecetaInsumo, sequelize } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
@@ -79,9 +80,10 @@ export interface OpcionInsumo extends Opcion {
 
 /**
  * Máximo por animal que rige para un insumo: 1 si es el microchip; si no, el configurado
- * en el insumo o, en su defecto, el predeterminado según nombre y unidad.
+ * en el insumo o, en su defecto, el predeterminado según nombre y unidad. Lo comparten el
+ * registro de procedimientos (F7) y la carga de recetas, para que la receta nunca lo supere.
  */
-function maximoEfectivo(insumo: Insumo): number {
+export function maximoEfectivo(insumo: Insumo): number {
   if (esInsumoMicrochip(insumo.nombre)) return 1;
   return insumo.maximo_por_procedimiento == null
     ? maximoInsumoPredeterminado(insumo.nombre, insumo.unidad)
@@ -130,6 +132,12 @@ export async function ajustarStock(
     );
   }
   const nuevo = tipo === "ingreso" ? disponible + solicitada : disponible - solicitada;
+  // Un ingreso no puede desbordar la columna NUMERIC(10,2): se informa como regla de negocio (409).
+  if (nuevo > aCentesimos(MAXIMO_CANTIDAD)) {
+    throw new ReglaNegocioError(
+      `El stock de ${insumo.nombre} superaría el máximo admitido (${formatearCantidad(MAXIMO_CANTIDAD, insumo.unidad)})`,
+    );
+  }
   await insumo.update({ stock_actual: deCentesimos(nuevo) }, { transaction });
 }
 

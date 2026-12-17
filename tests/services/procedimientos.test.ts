@@ -274,3 +274,47 @@ describe("insumos de la receta (revisión docente)", () => {
     );
   });
 });
+
+describe("avisos de insumos por agotarse", () => {
+  it("devuelve los insumos usados que alcanzan para 5 procedimientos o menos", async () => {
+    // Ketamina 10 ml y Sutura 5 u; la castración pide 2,5 ml y 1 u.
+    const e = await escenario();
+    await reemplazarReceta("castracion", {
+      items: [{ insumo_id: e.ketamina.id, cantidad: 2.5 }, { insumo_id: e.sutura.id, cantidad: 1 }],
+    });
+    const resultado = await registrarProcedimiento(e.datos, e.usuario.id);
+    // Quedan 7,50 ml (3 procedimientos) y 4 u (4 procedimientos).
+    expect(resultado.avisos_stock).toEqual([
+      { insumo_id: e.ketamina.id, insumo: "Ketamina", unidad: "ml", disponible: "7.50", procedimientos_restantes: 3 },
+      { insumo_id: e.sutura.id, insumo: "Sutura", unidad: "u", disponible: "4.00", procedimientos_restantes: 4 },
+    ]);
+  });
+
+  it("con stock holgado no hay avisos", async () => {
+    const e = await escenario();
+    await reemplazarReceta("castracion", { items: [{ insumo_id: e.ketamina.id, cantidad: 1 }] });
+    const resultado = await registrarProcedimiento(
+      { ...e.datos, insumos: [{ insumo_id: e.ketamina.id, cantidad: 1 }] },
+      e.usuario.id,
+    );
+    // Quedan 9 ml: alcanzan para 9 procedimientos, más que el umbral.
+    expect(resultado.avisos_stock).toEqual([]);
+  });
+
+  it("solo avisa los insumos usados en el procedimiento", async () => {
+    const e = await escenario();
+    // Gasas está en la receta de chipeo y casi agotado, pero este registro no lo usa.
+    const admin = await adminSemilla();
+    const gasas = await crearInsumo({ nombre: "Gasas", unidad: "paquetes", stock_minimo: 0, stock_inicial: 2 }, admin.id);
+    await reemplazarReceta("castracion", {
+      items: [{ insumo_id: e.ketamina.id, cantidad: 2.5 }, { insumo_id: e.sutura.id, cantidad: 1 }],
+    });
+    await reemplazarReceta("chipeo", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
+    const resultado = await registrarProcedimiento(
+      { ...e.datos, tipo: "castracion", numero_chip_colocado: "" },
+      e.usuario.id,
+    );
+    // Solo ketamina y sutura (usadas); las gasas alcanzarían para 2 pero no se tocaron.
+    expect(resultado.avisos_stock.map((aviso) => aviso.insumo)).toEqual(["Ketamina", "Sutura"]);
+  });
+});

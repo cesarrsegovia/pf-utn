@@ -117,4 +117,32 @@ describe("castración y chip registrados (revisión docente)", () => {
       actualizarAnimal(animal.id, datosAnimal(vecino.id, { castrado: true, numero_chip: CHIP })),
     ).resolves.toMatchObject({ castrado: true, numero_chip: CHIP });
   });
+
+  it("no registra en la ficha lo que un turno activo ya tiene pedido (el turno quedaría sin poder atenderse)", async () => {
+    const vecino = await crearVecinoPrueba();
+    const animal = await crearAnimal(datosAnimal(vecino.id));
+    // crearTurnoPrueba pide una castración.
+    await crearTurnoPrueba(animal.id, (await crearOperativoPrueba()).id, "confirmado");
+    await expect(actualizarAnimal(animal.id, datosAnimal(vecino.id, { castrado: true }))).rejects.toMatchObject({
+      campos: { castrado: "Tiene un turno activo de castración: regístrela en el procedimiento o cancele el turno" },
+    });
+    // El chip no forma parte de ese turno: se puede registrar.
+    await expect(actualizarAnimal(animal.id, datosAnimal(vecino.id, { numero_chip: CHIP }))).resolves.toMatchObject({
+      numero_chip: CHIP,
+    });
+  });
+});
+
+describe("tutor dado de baja", () => {
+  it("no saca al animal de su tutor dado de baja cambiando la condición (eludiría el bloqueo de turnos)", async () => {
+    const vecino = await crearVecinoPrueba();
+    const animal = await crearAnimal(datosAnimal(vecino.id));
+    await Vecino.update({ activo: false, fecha_baja: "2026-01-01" }, { where: { id: vecino.id } });
+    await expect(actualizarAnimal(animal.id, datosAnimal(null, { condicion: "callejero" }))).rejects.toMatchObject({
+      campos: { condicion: "El tutor está dado de baja: reactívelo o asigne otro tutor activo" },
+    });
+    // Asignar otro tutor activo sí se permite.
+    const nuevo = await crearVecinoPrueba();
+    await expect(actualizarAnimal(animal.id, datosAnimal(nuevo.id))).resolves.toMatchObject({ vecino_id: nuevo.id });
+  });
 });

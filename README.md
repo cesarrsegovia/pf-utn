@@ -13,12 +13,12 @@ indicadores del programa.
 | N° | Funcionalidad | Roles |
 |---|---|---|
 | F1 | Vecinos (alta, búsqueda, baja lógica con cancelación de turnos) | Administrador, operador; consulta: veterinario |
-| F2 | Animales (con tutor, callejeros y asilvestrados; la castración y el chip registrados no se revierten) | Administrador, operador; consulta: veterinario |
+| F2 | Animales (con tutor, callejeros y asilvestrados; la castración y el chip registrados no se revierten ni se cargan en la ficha si un turno activo ya los pide) | Administrador, operador; consulta: veterinario |
 | F3 | Turnos (cupo, turno único por animal, confirmación, reprogramación, cancelación; atención sin turno previo en un operativo en curso, con alta rápida de animal y dueño) | Administrador, operador |
-| F4 | Operativos (estados, personal asignado, cancelación con 48 h o fuerza mayor; inicio solo con insumos suficientes, pausa y suspensión solo por falta de insumos) | Administrador, operador; cancelación: administrador |
+| F4 | Operativos (estados, personal asignado, cancelación con 48 h o fuerza mayor; inicio solo con insumos suficientes y sobre el mínimo, contando el stock comprometido por otros operativos en curso; pausa y suspensión solo por falta de insumos; aviso de insumos por agotarse (5 procedimientos o menos)) | Administrador, operador; cancelación: administrador |
 | F5 | Personal veterinario (matrícula MP- y 4 números) | Administrador |
-| F6 | Insumos (stock, mínimos, ingresos y egresos; consumo por procedimiento) | Administrador, operador; consumo por procedimiento: administrador |
-| F7 | Procedimientos (transacción: stock, animal, turno, historial; exige todos los insumos de la receta) | Veterinario |
+| F6 | Insumos (stock, mínimos, ingresos y egresos; consumo por procedimiento, que respeta el máximo por animal) | Administrador, operador; consumo por procedimiento: administrador |
+| F7 | Procedimientos (transacción: stock, animal, turno, historial; exige todos los insumos de la receta; avisa los insumos que quedan para 5 procedimientos o menos) | Veterinario |
 | F8 | Historial clínico | Todos |
 | F9 | Avistamientos | Administrador, operador; consulta: veterinario |
 | F10 | Zonas | Administrador |

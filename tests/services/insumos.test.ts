@@ -58,6 +58,14 @@ describe("movimientos de stock (F6)", () => {
     expect(await MovimientoInsumo.count({ where: { insumo_id: insumo.id } })).toBe(1);
   });
 
+  it("rechaza un ingreso que dejaría el stock por encima del máximo que admite la columna", async () => {
+    const { insumo, admin } = await crearKetamina();
+    await expect(
+      registrarMovimiento(insumo.id, { tipo: "ingreso", cantidad: 99_999_999.99, motivo: "Compra" }, admin.id),
+    ).rejects.toThrow("El stock de Ketamina superaría el máximo admitido (99.999.999,99 ml)");
+    expect((await Insumo.findByPk(insumo.id))!.stock_actual).toBe("10.00");
+  });
+
   it("bloquea la fila: un egreso espera a la operación en curso y valida contra el stock actualizado", async () => {
     const { insumo, admin } = await crearKetamina();
     let egreso!: Promise<string>;

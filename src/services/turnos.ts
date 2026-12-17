@@ -15,7 +15,7 @@ import type {
 } from "@/schemas/turnos";
 import { buscarPorId, exigirReferencia, paginacion } from "./comun";
 import { anularAvisosPendientes, cargarTurnoNotificable, notificar, programarRecordatorio } from "./notificaciones";
-import { consumoDeOperativo, consumoDeProcedimiento, exigirStockSuficiente } from "./recetas";
+import { consumoComprometido, consumoDeProcedimiento, exigirStockSuficiente } from "./recetas";
 
 /** Representación pública de un turno (F3), con los datos del animal, tutor y operativo. */
 export interface TurnoDto {
@@ -215,8 +215,10 @@ async function validarDisponibilidad(
 }
 
 /**
- * En un operativo en curso, el stock debe alcanzar para sus turnos activos más el nuevo (o
- * el que llega reprogramado desde otro operativo): no se da un turno que no se podrá atender.
+ * En un operativo en curso, el stock debe alcanzar para lo ya comprometido (sus turnos activos
+ * y los de los demás operativos en curso) más el turno nuevo o el que llega reprogramado: no se
+ * da un turno que no se podrá atender. El mínimo no se exige aquí: el stock baja durante la
+ * jornada y eso se gestiona pausando el operativo.
  */
 async function exigirStockParaTurnoNuevo(
   operativo: Operativo,
@@ -225,7 +227,7 @@ async function exigirStockParaTurnoNuevo(
 ): Promise<void> {
   if (operativo.estado !== "en_curso") return;
   const consumo = sumarConsumos(
-    await consumoDeOperativo(operativo.id, transaction),
+    await consumoComprometido(operativo.id, transaction),
     await consumoDeProcedimiento(tipo, transaction),
   );
   await exigirStockSuficiente(consumo, "para atender este turno", transaction);

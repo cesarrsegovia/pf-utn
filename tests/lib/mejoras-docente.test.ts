@@ -3,6 +3,8 @@ import { componentesDe, ESTADOS_OPERATIVO, tiposPendientes } from "@/lib/constan
 import { horaLocalActual } from "@/lib/fechas";
 import { tienePermiso } from "@/lib/permisos";
 import { consumoDe, insumosDeReceta, sumarConsumos, type RecetasDto } from "@/lib/recetas";
+import { fechaValida } from "@/schemas/comun";
+import { esquemaProcedimiento } from "@/schemas/procedimientos";
 
 /** Recetas de ejemplo: los guantes se usan en ambos procedimientos. */
 const RECETAS: RecetasDto = {
@@ -49,5 +51,22 @@ describe("dominio de las mejoras de la revisión docente", () => {
     expect(tienePermiso("administrador", "insumos:receta")).toBe(true);
     expect(tienePermiso("operador", "insumos:receta")).toBe(false);
     expect(tienePermiso("veterinario", "insumos:receta")).toBe(false);
+  });
+
+  it("el número de chip solo se informa si el procedimiento incluye chipeo", () => {
+    const datos = { turno_id: 1, tipo: "castracion", numero_chip_colocado: "985112003456789", observaciones: "", insumos: [] };
+    const resultado = esquemaProcedimiento.safeParse(datos);
+    expect(resultado.error?.issues[0]).toMatchObject({
+      path: ["numero_chip_colocado"],
+      message: "El chip solo se registra si el procedimiento incluye chipeo",
+    });
+    expect(esquemaProcedimiento.safeParse({ ...datos, numero_chip_colocado: "" }).success).toBe(true);
+  });
+
+  it("las fechas se aceptan entre 2000 y 2099 (evita valores absurdos en reportes y operativos)", () => {
+    for (const fuera of ["0001-01-01", "1999-12-31", "2100-01-01", "9999-12-31"]) {
+      expect(fechaValida.safeParse(fuera).error?.issues[0].message).toBe("Ingrese una fecha entre 2000 y 2099");
+    }
+    expect(fechaValida.safeParse("2026-12-17").success).toBe(true);
   });
 });

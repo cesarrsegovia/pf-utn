@@ -7,11 +7,12 @@ import {
 } from "@/lib/db";
 import { ProhibidoError, ReglaNegocioError, ValidacionError } from "@/lib/errores";
 import { ETIQUETAS_ESTADO_OPERATIVO, ETIQUETAS_ESTADO_TURNO, ETIQUETAS_TIPO_PROCEDIMIENTO } from "@/lib/etiquetas";
+import type { AvisoStockDto } from "@/lib/recetas";
 import type { DatosProcedimiento } from "@/schemas/procedimientos";
 import { nuloSiVacio } from "./comun";
 import { descontarPorProcedimiento } from "./insumos";
 import { anularAvisosPendientes } from "./notificaciones";
-import { consumoDeProcedimiento, exigirInsumosDeReceta, exigirStockSuficiente } from "./recetas";
+import { avisosDeStock, consumoDeProcedimiento, exigirInsumosDeReceta, exigirStockSuficiente } from "./recetas";
 import { listarTurnosAtendibles, type TurnoDto } from "./turnos";
 
 /** Resultado del registro de un procedimiento (F7). */
@@ -24,6 +25,8 @@ export interface ProcedimientoDto {
   numero_chip_colocado: string | null;
   /** Descripción guardada en el historial clínico. */
   descripcion: string;
+  /** Insumos usados que quedaron por agotarse (`UMBRAL_AVISO_PROCEDIMIENTOS` procedimientos o menos); vacío si no hay. */
+  avisos_stock: AvisoStockDto[];
 }
 
 /** Turnos que el veterinario en sesión puede atender, o el motivo por el que no puede. */
@@ -175,9 +178,12 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
     await turno.update({ estado: "completado" }, { transaction });
     await anularAvisosPendientes([turno.id], transaction);
 
-    // 10) Historial clínico (último paso: si falla, se revierte todo lo anterior).
+    // 10) Historial clínico (si falla, se revierte todo lo anterior).
     const descripcion = redactarDescripcion(datos.tipo, veterinario, chip, insumos, observaciones);
     await HistorialClinico.create({ descripcion, procedimiento_id: procedimiento.id }, { transaction });
+
+    // 11) Cuenta regresiva de insumos: con el stock ya descontado, avisa los que se agotan.
+    const avisos = await avisosDeStock(datos.insumos.map((uso) => uso.insumo_id), transaction);
 
     return {
       id: procedimiento.id,
@@ -186,6 +192,7 @@ export async function registrarProcedimiento(datos: DatosProcedimiento, usuarioI
       fecha: procedimiento.fecha.toISOString(),
       numero_chip_colocado: chip,
       descripcion,
+      avisos_stock: avisos,
     };
   });
 }

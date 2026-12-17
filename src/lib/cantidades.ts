@@ -3,6 +3,9 @@
  * Se opera en centésimos enteros para evitar errores de coma flotante (0.1 + 0.2).
  */
 
+/** Mayor valor que admite una columna NUMERIC(10,2): 8 enteros y 2 decimales. */
+export const MAXIMO_CANTIDAD = 99_999_999.99;
+
 /**
  * Máximo por animal que se aplica cuando el insumo no tiene uno configurado
  * (`maximo_por_procedimiento` vacío). Se reconoce el insumo por el comienzo de su nombre

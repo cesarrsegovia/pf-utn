@@ -365,6 +365,29 @@ describe("estados con control de insumos (revisión docente)", () => {
     await expect(cambiarEstadoOperativo(operativo.id, { estado: "suspendido" })).resolves.toEqual({ turnosCancelados: 1 });
   });
 
+  it("un operativo sin turnos tampoco inicia con un insumo de la receta en el mínimo o por debajo", async () => {
+    const admin = await adminSemilla();
+    const gasas = await crearInsumo({ nombre: "Gasas", unidad: "paquetes", stock_minimo: 20, stock_inicial: 10 }, admin.id);
+    await reemplazarReceta("castracion", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
+    const operativo = await crearOperativoPrueba({ diasDesdeHoy: 0 });
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).rejects.toThrow(
+      "Reabastezca los insumos para iniciar el operativo: Gasas",
+    );
+    await registrarMovimiento(gasas.id, { tipo: "ingreso", cantidad: 11, motivo: "Reposición" }, admin.id);
+    await expect(cambiarEstadoOperativo(operativo.id, { estado: "en_curso" })).resolves.toEqual({ turnosCancelados: 0 });
+  });
+
+  it("el stock se comparte: cuenta los turnos de los demás operativos en curso", async () => {
+    const { operativo: primero } = await operativoConReceta(1);
+    await cambiarEstadoOperativo(primero.id, { estado: "en_curso" });
+    // El único paquete de gasas ya está comprometido por el turno del primer operativo.
+    const segundo = await crearOperativoPrueba({ diasDesdeHoy: 0 });
+    await turnoEn(segundo.id, "confirmado");
+    await expect(cambiarEstadoOperativo(segundo.id, { estado: "en_curso" })).rejects.toThrow(
+      "No hay insumos suficientes para iniciar el operativo: faltan 1,00 paquetes de Gasas",
+    );
+  });
+
   it("las opciones de turnos incluyen los operativos en curso, no los pausados", async () => {
     const programado = await crearOperativoPrueba();
     const enCurso = await crearOperativoPrueba({ diasDesdeHoy: 0, estado: "en_curso" });

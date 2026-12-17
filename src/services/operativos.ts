@@ -15,7 +15,7 @@ import type {
 } from "@/schemas/operativos";
 import { buscarPorId, exigirReferencia, paginacion } from "./comun";
 import { anularAvisosPendientes, cargarTurnoNotificable, notificar, programarRecordatorio } from "./notificaciones";
-import { compararConStock, consumoDeOperativo, exigirStockSuficiente } from "./recetas";
+import { compararConStock, consumoParaEstadoOperativo, exigirStockSuficiente } from "./recetas";
 
 /** Representación pública de un operativo (F4). El cupo ocupado se calcula en la base. */
 export interface OperativoDto {
@@ -451,7 +451,8 @@ export async function cancelarOperativo(
  * o, si está pausado, que el mínimo impida reanudarlo. Si no falta nada, corresponde finalizar.
  */
 async function exigirMotivoDeSuspension(operativo: Operativo, transaction: Transaction): Promise<void> {
-  const insumos = await compararConStock(await consumoDeOperativo(operativo.id, transaction), transaction, true);
+  // Mismo consumo que al reanudar: lo comprometido (incluidos otros operativos en curso) y la receta.
+  const insumos = await compararConStock(await consumoParaEstadoOperativo(operativo.id, transaction), transaction, true);
   const faltaStock = insumos.some((item) => Number(item.faltante) > 0);
   const bloqueadoPorMinimo = operativo.estado === "pausado" && insumos.some((item) => item.bajo_minimo);
   if (!faltaStock && !bloqueadoPorMinimo) {
@@ -462,7 +463,8 @@ async function exigirMotivoDeSuspension(operativo: Operativo, transaction: Trans
 /**
  * Cambios de estado manuales (F4 y revisión docente):
  * - en_curso: inicia un operativo programado (solo el día programado) o reanuda uno pausado.
- *   En ambos casos el stock debe cubrir los insumos de los turnos activos.
+ *   En ambos casos el stock debe cubrir los turnos activos (también los de otros operativos
+ *   en curso) y cada insumo de las recetas debe superar su mínimo.
  * - pausado: detiene un operativo en curso (sin procedimientos ni turnos nuevos).
  * - realizado: finaliza un operativo en curso o pausado; los turnos activos se cancelan
  *   con "No se presentó" (sin aviso, como hasta ahora).
@@ -481,8 +483,10 @@ export async function cambiarEstadoOperativo(id: number, datos: DatosEstadoOpera
       if (!reanudar && operativo.fecha !== hoyLocal()) {
         throw new ReglaNegocioError(`El operativo solo se puede iniciar el día programado (${formatearFecha(operativo.fecha)})`);
       }
+      // El stock debe cubrir lo comprometido (este operativo y los demás en curso) y cada
+      // insumo de las recetas debe superar su mínimo, aunque el operativo no tenga turnos.
       await exigirStockSuficiente(
-        await consumoDeOperativo(id, transaction),
+        await consumoParaEstadoOperativo(id, transaction),
         reanudar ? "para reanudar el operativo" : "para iniciar el operativo",
         transaction,
         true,

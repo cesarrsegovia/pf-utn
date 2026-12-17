@@ -20,9 +20,10 @@ import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { incluyeChipeo, TIPOS_PROCEDIMIENTO, tipoIncluido } from "@/lib/constantes";
 import { ETIQUETAS_TIPO_PROCEDIMIENTO } from "@/lib/etiquetas";
 import { mostrarErrorFormulario } from "@/lib/formularios";
-import { esInsumoMicrochip, insumosDeReceta, type RecetasDto } from "@/lib/recetas";
+import { esInsumoMicrochip, insumosDeReceta, itemsDeRecetas, textoAvisoStock, type RecetasDto } from "@/lib/recetas";
 import { esquemaProcedimiento, type DatosProcedimiento } from "@/schemas/procedimientos";
 import type { OpcionInsumo } from "@/services/insumos";
+import type { ProcedimientoDto } from "@/services/procedimientos";
 import type { TurnoDto } from "@/services/turnos";
 
 /**
@@ -61,7 +62,7 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   const { data: recetas } = useSWR<RecetasDto>("/api/insumos/receta", obtenerJson, { revalidateOnFocus: false });
   useEffect(() => {
     if (!recetas) return;
-    const ids = [...recetas.castracion, ...recetas.chipeo]
+    const ids = itemsDeRecetas(recetas)
       .filter((item) => esInsumoMicrochip(item.insumo))
       .map((item) => item.insumo_id);
     const precarga = insumosDeReceta(recetas, tipo);
@@ -93,8 +94,12 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
   async function registrar() {
     if (!porConfirmar) return;
     try {
-      await llamarApi("/api/procedimientos", { metodo: "POST", cuerpo: porConfirmar });
+      const resultado = await llamarApi<ProcedimientoDto>("/api/procedimientos", { metodo: "POST", cuerpo: porConfirmar });
       toast.success("Procedimiento registrado: el turno quedó completado");
+      // Cuenta regresiva de insumos: un aviso por insumo por agotarse, visible 10 s para leerlo.
+      for (const aviso of resultado.avisos_stock) {
+        toast.warning(textoAvisoStock(aviso), { duration: 10_000 });
+      }
       setPorConfirmar(null);
       onGuardado();
     } catch (error) {
@@ -124,7 +129,16 @@ export function FormularioProcedimiento({ turno, onCerrar, onGuardado }: {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <CampoFormulario id="tipo" etiqueta="Procedimiento realizado" error={errores.tipo?.message}>
-              <NativeSelect id="tipo" className="w-full" {...register("tipo")}>
+              {/* Si el tipo deja de incluir chipeo, el campo se oculta: se vacía para no enviar un chip descartado. */}
+              <NativeSelect
+                id="tipo"
+                className="w-full"
+                {...register("tipo", {
+                  onChange: (evento) => {
+                    if (!incluyeChipeo(evento.target.value)) setValue("numero_chip_colocado", "");
+                  },
+                })}
+              >
                 {tiposPermitidos.map((valor) => (
                   <NativeSelectOption key={valor} value={valor}>{ETIQUETAS_TIPO_PROCEDIMIENTO[valor]}</NativeSelectOption>
                 ))}

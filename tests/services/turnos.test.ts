@@ -253,4 +253,17 @@ describe("turnos en un operativo en curso (revisión docente)", () => {
     // El chipeo no usa gasas: ese turno sí se puede dar.
     await expect(solicitarTurno({ ...datos, tipo_solicitado: "chipeo" })).resolves.toMatchObject({ estado: "confirmado" });
   });
+
+  it("cuenta también lo comprometido por otros operativos en curso (el stock es uno solo)", async () => {
+    const admin = await adminSemilla();
+    const gasas = await crearInsumo({ nombre: "Gasas", unidad: "paquetes", stock_minimo: 0, stock_inicial: 1 }, admin.id);
+    await reemplazarReceta("castracion", { items: [{ insumo_id: gasas.id, cantidad: 1 }] });
+    const otro = await operativoEnCursoTodoElDia();
+    await crearTurnoPrueba((await crearAnimalPrueba()).id, otro.id, "confirmado");
+    const operativo = await operativoEnCursoTodoElDia();
+    const animal = await crearAnimalPrueba();
+    await expect(
+      solicitarTurno({ animal_id: animal.id, operativo_id: operativo.id, horario: horaLocalActual(), tipo_solicitado: "castracion" }),
+    ).rejects.toThrow("faltan 1,00 paquetes de Gasas");
+  });
 });

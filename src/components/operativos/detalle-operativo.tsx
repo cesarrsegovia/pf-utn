@@ -14,11 +14,11 @@ import { llamarApi, obtenerJson } from "@/lib/cliente-api";
 import { formatearFecha, hoyLocal } from "@/lib/fechas";
 import { mensajeDeError } from "@/lib/formularios";
 import type { OperativoDetalleDto, ResultadoCambioEstado } from "@/services/operativos";
-import type { InsumoNecesarioDto } from "@/services/recetas";
+import type { InsumoOperativoDto } from "@/services/recetas";
 import { FormularioCancelarOperativo } from "./formulario-cancelar-operativo";
 import { FormularioOperativo } from "./formulario-operativo";
 import { esVigente, textoCupo } from "./gestion-operativos";
-import { AvisoFaltantes, bajoMinimoDe, faltantesDe } from "./insumos-operativo";
+import { AvisoFaltantes, bajoMinimoDe, faltantesDe, porAgotarseDe } from "./insumos-operativo";
 import { PersonalOperativo } from "./personal-operativo";
 
 /** Acciones de cambio de estado del detalle (ver `cambiarEstadoOperativo`). */
@@ -74,8 +74,16 @@ function mensajeExito(accion: AccionEstado, reanudar: boolean, turnosCancelados:
   }
 }
 
+/** Título del aviso de stock con el operativo en marcha, del problema más grave al más leve. */
+function tituloStockEnMarcha(faltan: boolean, bajoMinimo: boolean, agotado: boolean): string {
+  if (faltan) return "No alcanzan los insumos para los turnos que quedan.";
+  if (bajoMinimo) return "Hay insumos para reponer antes de reanudar.";
+  if (agotado) return "Hay insumos que no alcanzan para otro procedimiento.";
+  return "Insumos por agotarse en este operativo.";
+}
+
 /**
- * Detalle de un operativo (F4): datos, cupo, personal, aviso de insumos faltantes, cambios de estado
+ * Detalle de un operativo (F4): datos, cupo, personal, aviso de insumos faltantes y cuenta regresiva de insumos por agotarse, cambios de estado
  * (iniciar, pausar, reanudar, finalizar, suspender), cancelación y turnos. Si el stock no
  * alcanza, muestra un aviso con lo que falta (revisión docente).
  */
@@ -86,7 +94,13 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
   puedeGestionarTurnos: boolean;
 }) {
   const { data: operativo, error, mutate } = useSWR<OperativoDetalleDto>(`/api/operativos/${id}`, obtenerJson);
-  const { data: insumos, mutate: mutarInsumos } = useSWR<InsumoNecesarioDto[]>(`/api/operativos/${id}/insumos`, obtenerJson);
+  // En curso, los insumos se revalidan cada 30 s: la cuenta regresiva baja con cada
+  // procedimiento que registran los veterinarios, sin recargar la página.
+  const { data: insumos, mutate: mutarInsumos } = useSWR<InsumoOperativoDto[]>(
+    `/api/operativos/${id}/insumos`,
+    obtenerJson,
+    { refreshInterval: operativo?.estado === "en_curso" ? 30_000 : 0 },
+  );
   const { mutate: mutarCache } = useSWRConfig();
   const [editando, setEditando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
@@ -126,6 +140,10 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
   // El stock bajo el mínimo solo bloquea al iniciar o reanudar (programado o pausado).
   const bajoMinimo = operativo.estado === "programado" || reanudar ? bajoMinimoDe(insumos) : [];
   const avisarStock = faltantes.length > 0 || bajoMinimo.length > 0;
+  // Cuenta regresiva (solo en marcha). Llegar a 0 es tan grave como un faltante: hay que actuar.
+  const porAgotarse = enMarcha ? porAgotarseDe(insumos) : [];
+  const agotado = porAgotarse.some((insumo) => insumo.procedimientos_restantes === 0);
+  const graveEnMarcha = avisarStock || agotado;
   const textos = accion ? textosAccion(accion, reanudar) : null;
 
   /** Ejecuta la acción confirmada en el diálogo. */
@@ -186,8 +204,7 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
       </div>
 
       {/* Aviso único de stock (faltantes y bajo el mínimo): antes de iniciar (informativo)
-          o con el operativo en marcha (con acciones). Suspender se ofrece solo acá, porque el
-          servidor lo acepta únicamente si faltan insumos. */}
+          o con el operativo en marcha (con acciones: pausar y, si falta stock, suspender). */}
       {avisarStock && operativo.estado === "programado" && (
         <AvisoFaltantes
           titulo={faltantes.length > 0 ? "Falta stock para iniciar este operativo." : "Hay insumos para reponer antes de iniciar."}
@@ -196,20 +213,27 @@ export function DetalleOperativo({ id, puedeGestionar, puedeCancelar, puedeGesti
           bajoMinimo={bajoMinimo}
         />
       )}
-      {avisarStock && enMarcha && (
+      {/* En marcha, un solo cartel: rojo con acciones si hay faltantes, bajo mínimo al reanudar o
+          un insumo agotado; amarillo e informativo si solo hay insumos por agotarse. */}
+      {(avisarStock || porAgotarse.length > 0) && enMarcha && (
         <AvisoFaltantes
-          grave
-          titulo={faltantes.length > 0 ? "No alcanzan los insumos para los turnos que quedan." : "Hay insumos para reponer antes de reanudar."}
-          detalle={reanudar
-            ? "Reponga el stock (por encima del mínimo) para reanudarlo o suspéndalo."
-            : "Pause el operativo hasta reponer el stock o suspéndalo."}
+          grave={graveEnMarcha}
+          titulo={tituloStockEnMarcha(faltantes.length > 0, bajoMinimo.length > 0, agotado)}
+          detalle={!graveEnMarcha
+            ? "Registre un ingreso de esos insumos para no interrumpir el operativo."
+            : (reanudar
+              ? "Reponga el stock (por encima del mínimo) para reanudarlo"
+              : "Pause el operativo hasta reponer el stock") + (avisarStock ? " o suspéndalo." : ".")}
           faltantes={faltantes}
           bajoMinimo={bajoMinimo}
+          porAgotarse={porAgotarse}
         >
-          {puedeGestionar && operativo.estado === "en_curso" && (
+          {graveEnMarcha && puedeGestionar && operativo.estado === "en_curso" && (
             <Button variant="outline" onClick={() => setAccion("pausado")}><Pause /> Pausar</Button>
           )}
-          {puedeGestionar && (
+          {/* Suspender solo procede por falta de stock (regla del servidor); un insumo en 0 sin turnos
+              que lo necesiten se resuelve finalizando. */}
+          {avisarStock && puedeGestionar && (
             <Button variant="destructive" onClick={() => setAccion("suspendido")}><OctagonX /> Suspender</Button>
           )}
         </AvisoFaltantes>

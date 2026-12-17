@@ -9,7 +9,7 @@ export const esquemaInsumoUsado = z.object({
 
 /**
  * Registro de procedimiento (F7). El chip es obligatorio si el tipo incluye chipeo
- * (15 dígitos, ISO 11784/11785) y los insumos no se repiten.
+ * (15 dígitos, ISO 11784/11785), no se admite si no lo incluye y los insumos no se repiten.
  */
 export const esquemaProcedimiento = z
   .object({
@@ -22,6 +22,11 @@ export const esquemaProcedimiento = z
   .refine((datos) => !incluyeChipeo(datos.tipo) || datos.numero_chip_colocado !== "", {
     path: ["numero_chip_colocado"],
     message: "Ingrese el número de chip colocado",
+  })
+  // Sin chipeo el chip no se guarda: en lugar de descartarlo en silencio, se rechaza.
+  .refine((datos) => incluyeChipeo(datos.tipo) || datos.numero_chip_colocado === "", {
+    path: ["numero_chip_colocado"],
+    message: "El chip solo se registra si el procedimiento incluye chipeo",
   })
   .refine((datos) => new Set(datos.insumos.map((uso) => uso.insumo_id)).size === datos.insumos.length, {
     path: ["insumos"],

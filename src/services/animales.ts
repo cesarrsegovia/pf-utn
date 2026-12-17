@@ -1,5 +1,7 @@
 import { Op, type Transaction } from "sequelize";
-import { ESTADOS_TURNO_ACTIVOS, type CondicionAnimal, type SexoAnimal } from "@/lib/constantes";
+import {
+  ESTADOS_TURNO_ACTIVOS, incluyeCastracion, incluyeChipeo, type CondicionAnimal, type SexoAnimal,
+} from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
 import { Animal, sequelize, Turno, Vecino } from "@/lib/db";
 import { ReglaNegocioError, ValidacionError } from "@/lib/errores";
@@ -152,6 +154,54 @@ function exigirProcedimientosIrreversibles(animal: Animal, datos: DatosAnimal): 
   }
 }
 
+/**
+ * La ficha no puede registrar lo que un turno activo ya tiene pedido: si el animal espera una
+ * castración (o un chipeo) y se lo marca castrado (o se carga el chip) desde aquí, ese turno
+ * ya no podría atenderse y bloquearía otro nuevo. Se registra en el procedimiento o se cancela
+ * el turno antes. Un animal tiene a lo sumo un turno activo.
+ */
+async function exigirSinTurnoActivoDe(animal: Animal, datos: DatosAnimal, transaction: Transaction): Promise<void> {
+  const registraCastracion = !animal.castrado && datos.castrado;
+  const registraChip = !animal.numero_chip && nuloSiVacio(datos.numero_chip) !== null;
+  if (!registraCastracion && !registraChip) return;
+
+  const turno = await Turno.findOne({
+    attributes: ["tipo_solicitado"],
+    where: { animal_id: animal.id, estado: { [Op.in]: ESTADOS_TURNO_ACTIVOS } },
+    transaction,
+  });
+  if (!turno) return;
+  const campos: Record<string, string> = {};
+  if (registraCastracion && incluyeCastracion(turno.tipo_solicitado)) {
+    campos.castrado = "Tiene un turno activo de castración: regístrela en el procedimiento o cancele el turno";
+  }
+  if (registraChip && incluyeChipeo(turno.tipo_solicitado)) {
+    campos.numero_chip = "Tiene un turno activo de chipeo: registre el chip en el procedimiento o cancele el turno";
+  }
+  if (Object.keys(campos).length > 0) {
+    throw new ValidacionError("Revise los datos ingresados", campos);
+  }
+}
+
+/**
+ * Un animal cuyo tutor está dado de baja no puede pasar a callejero o asilvestrado: sería una
+ * forma de eludir la regla "tutor dado de baja no solicita turnos". Se reactiva al vecino o
+ * se asigna otro tutor activo (eso lo valida `validarAnimal`).
+ */
+async function exigirTutorActivoParaCambiarCondicion(
+  animal: Animal,
+  datos: DatosAnimal,
+  transaction: Transaction,
+): Promise<void> {
+  if (animal.vecino_id === null || datos.condicion === "con_tutor") return;
+  const tutor = await Vecino.findByPk(animal.vecino_id, { attributes: ["activo"], transaction });
+  if (tutor && !tutor.activo) {
+    throw new ValidacionError("Revise los datos ingresados", {
+      condicion: "El tutor está dado de baja: reactívelo o asigne otro tutor activo",
+    });
+  }
+}
+
 /** Convierte los datos del formulario en los atributos del modelo. */
 function aAtributos(datos: DatosAnimal, vecinoId: number | null) {
   return {
@@ -180,6 +230,8 @@ export async function actualizarAnimal(id: number, datos: DatosAnimal): Promise<
   return sequelize.transaction(async (transaction) => {
     const animal = await buscarAnimal(id, transaction);
     exigirProcedimientosIrreversibles(animal, datos);
+    await exigirSinTurnoActivoDe(animal, datos, transaction);
+    await exigirTutorActivoParaCambiarCondicion(animal, datos, transaction);
     const vecinoId = await validarAnimal(datos, transaction, animal);
     await animal.update(aAtributos(datos, vecinoId), { transaction });
     return aDto(await buscarAnimal(id, transaction));

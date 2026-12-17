@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAXIMO_CANTIDAD } from "@/lib/cantidades";
 import { LONGITUD_CHIP } from "@/lib/constantes";
 
 // Mensajes de validación de Zod en español para todo el sistema.
@@ -40,14 +41,14 @@ const conDosDecimales = (valor: number) => Math.abs(valor * 100 - Math.round(val
 export const cantidadPositiva = z
   .number("Ingrese un número")
   .positive("Debe ser mayor a 0")
-  .max(99_999_999.99, "Cantidad demasiado grande")
+  .max(MAXIMO_CANTIDAD, "Cantidad demasiado grande")
   .refine(conDosDecimales, "Máximo 2 decimales");
 
 /** Cantidad de stock mayor o igual a cero, con hasta dos decimales. */
 export const cantidadNoNegativa = z
   .number("Ingrese un número")
   .min(0, "No puede ser negativo")
-  .max(99_999_999.99, "Cantidad demasiado grande")
+  .max(MAXIMO_CANTIDAD, "Cantidad demasiado grande")
   .refine(conDosDecimales, "Máximo 2 decimales");
 
 /** Opción de una lista desplegable (zonas, vecinos, usuarios vinculables…). */
@@ -60,8 +61,14 @@ export interface Opcion {
 export const filtroEstado = z.enum(["activos", "inactivos", "todos"]).default("activos");
 export type FiltroEstado = z.infer<typeof filtroEstado>;
 
-/** Fecha YYYY-MM-DD (inputs type="date"). */
-export const fechaValida = z.iso.date("Ingrese una fecha válida");
+/**
+ * Fecha YYYY-MM-DD (inputs type="date") entre 2000 y 2099. El límite evita fechas absurdas
+ * (año 1 o 9999) que el input admite y que luego rompen el cálculo de rangos en reportes.
+ * Al ser texto ISO de ancho fijo, la comparación lexicográfica equivale a la cronológica.
+ */
+export const fechaValida = z.iso
+  .date("Ingrese una fecha válida")
+  .refine((fecha) => fecha >= "2000-01-01" && fecha <= "2099-12-31", "Ingrese una fecha entre 2000 y 2099");
 
 /** Hora HH:MM entre 00:00 y 23:59 (inputs type="time"). */
 export const horaValida = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Ingrese una hora válida (HH:MM)");
