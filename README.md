@@ -132,6 +132,10 @@ forzar desde Notificaciones → "Procesar pendientes" o con `POST /api/notificac
 encabezado `Authorization: Bearer <CRON_SECRET>`. En la demo, solo la vecina "Prueba Correo"
 (perro "Toby") tiene email.
 
+Los avisos salen con diseño HTML (encabezado SIGCAN, hoja de calendario con fecha, hora y lugar,
+y botón "Agregar a mi calendario" de Google Calendar, salvo en la cancelación) y con su versión
+en texto plano para los clientes que no muestran HTML.
+
 ## Scripts
 
 | Script | Descripción |

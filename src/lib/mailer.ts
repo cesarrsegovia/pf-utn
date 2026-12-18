@@ -7,11 +7,22 @@ import type { TipoNotificacion } from "./constantes";
  * qué enviar y cuándo lo decide el servicio de notificaciones.
  */
 
-/** Correo listo para enviar. */
+/** Archivo adjunto. Con `cid`, la imagen se muestra dentro del HTML (`<img src="cid:...">`). */
+export interface AdjuntoCorreo {
+  nombre: string;
+  contenido: Buffer;
+  /** Tipo MIME, por ejemplo "image/png". */
+  tipo: string;
+  cid: string;
+}
+
+/** Correo listo para enviar. El texto plano es obligatorio; el HTML es la versión con diseño. */
 export interface Correo {
   para: string;
   asunto: string;
   texto: string;
+  html?: string;
+  adjuntos?: AdjuntoCorreo[];
 }
 
 /** Asunto de cada tipo de notificación. */
@@ -46,12 +57,23 @@ function obtenerTransporte() {
   return transporte;
 }
 
-/** Envía un correo de texto plano. Lanza un error si el servidor SMTP lo rechaza. */
+/**
+ * Envía un correo. Con `html`, el mensaje sale con ambas versiones (multipart/alternative):
+ * el cliente muestra el HTML y, si no puede, el texto plano. Lanza un error si el SMTP lo rechaza.
+ */
 export async function enviarCorreo(correo: Correo): Promise<void> {
   await obtenerTransporte().sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
     to: correo.para,
     subject: correo.asunto,
     text: correo.texto,
+    html: correo.html,
+    // Adjuntos embebidos: Nodemailer los referencia desde el HTML por su cid.
+    attachments: correo.adjuntos?.map((adjunto) => ({
+      filename: adjunto.nombre,
+      content: adjunto.contenido,
+      contentType: adjunto.tipo,
+      cid: adjunto.cid,
+    })),
   });
 }

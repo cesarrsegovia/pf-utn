@@ -2,12 +2,23 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { sequelize, Vecino } from "@/lib/db";
 import { hoyLocal, sumarDias } from "@/lib/fechas";
 import type { Correo } from "@/lib/mailer";
+import { htmlAviso } from "@/lib/correo/plantilla";
 import { listarNotificaciones, procesarPendientes, reintentarNotificacion } from "@/services/notificaciones";
 import { reiniciarDatos } from "../helpers/bd";
 import { crearAnimalPrueba, crearNotificacionPrueba, crearOperativoPrueba, crearTurnoPrueba } from "../helpers/fabricas";
 
+// La plantilla real, pero espiable: permite simular que el armado del HTML falla.
+vi.mock("@/lib/correo/plantilla", async (importarOriginal) => {
+  const original = await importarOriginal<typeof import("@/lib/correo/plantilla")>();
+  return { ...original, htmlAviso: vi.fn(original.htmlAviso) };
+});
+
 beforeEach(reiniciarDatos);
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  // Vuelve a la plantilla real aunque un mockImplementationOnce no se haya consumido.
+  vi.mocked(htmlAviso).mockReset();
+});
 afterAll(() => sequelize.close());
 
 /** Turno confirmado de un animal con tutor (el tutor de las fábricas siempre tiene email). */
@@ -36,12 +47,52 @@ describe("procesador de envío (F12)", () => {
     const { enviados, enviar } = envioSimulado();
 
     expect(await procesarPendientes(enviar)).toEqual({ enviadas: 1, fallidas: 0 });
-    expect(enviados).toEqual([{ para: vecino.email, asunto: "SIGCAN – Turno confirmado", texto: "Mensaje de prueba" }]);
+    // Sale el texto plano guardado y, además, la versión HTML armada con los datos del turno.
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]).toMatchObject({ para: vecino.email, asunto: "SIGCAN – Turno confirmado", texto: "Mensaje de prueba" });
+    expect(enviados[0].html).toContain("Turno confirmado");
+    expect(enviados[0].html).toContain(`Hola ${vecino.nombre}.`);
+    expect(enviados[0].html).toContain("<strong>Animal de prueba</strong>");
+    expect(enviados[0].html).toContain("SUM municipal");
+    expect(enviados[0].html).toContain("09:30 h");
+    expect(enviados[0].adjuntos).toEqual([expect.objectContaining({ cid: "huella@sigcan", tipo: "image/png" })]);
     await inmediata.reload();
     expect(inmediata.estado_envio).toBe("enviado");
     expect(inmediata.fecha_envio).not.toBeNull();
     await futura.reload();
     expect(futura.estado_envio).toBe("pendiente");
+  });
+
+  it("en la cancelación el HTML muestra el motivo guardado en el turno", async () => {
+    const { turno, vecino } = await turnoConTutor();
+    await turno.update({ estado: "cancelado", motivo_cancelacion: "Falta de insumos" });
+    await crearNotificacionPrueba(turno.id, vecino.id, { tipo: "cancelacion" });
+    const { enviados, enviar } = envioSimulado();
+
+    expect(await procesarPendientes(enviar)).toEqual({ enviadas: 1, fallidas: 0 });
+    expect(enviados[0].html).toContain("Turno cancelado");
+    expect(enviados[0].html).toContain("Motivo: Falta de insumos.");
+    expect(enviados[0].html).not.toContain("calendar.google.com");
+  });
+
+  it("si el HTML no se puede armar, el aviso sale solo en texto plano", async () => {
+    const registroError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { turno, vecino } = await turnoConTutor();
+    // Simula una fecha mal formada: la plantilla lanza (RangeError) al calcular el enlace de calendario.
+    vi.mocked(htmlAviso).mockImplementationOnce(() => {
+      throw new RangeError("Invalid time value");
+    });
+    const notificacion = await crearNotificacionPrueba(turno.id, vecino.id);
+    const { enviados, enviar } = envioSimulado();
+
+    expect(await procesarPendientes(enviar)).toEqual({ enviadas: 1, fallidas: 0 });
+    expect(enviados[0].html).toBeUndefined();
+    expect(enviados[0].adjuntos).toBeUndefined();
+    expect(enviados[0].texto).toBe("Mensaje de prueba");
+    // El motivo queda registrado y la notificación se marca como enviada, no como fallida.
+    expect(registroError).toHaveBeenCalled();
+    await notificacion.reload();
+    expect(notificacion.estado_envio).toBe("enviado");
   });
 
   it("marca como fallidas las que no se pudieron enviar y permite reintentarlas", async () => {

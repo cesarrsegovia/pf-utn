@@ -1,6 +1,8 @@
 import { Op, type Transaction } from "sequelize";
 import { HORAS_RECORDATORIO, type EstadoEnvio, type TipoNotificacion } from "@/lib/constantes";
 import { condicionBusqueda } from "@/lib/busqueda";
+import { ADJUNTO_HUELLA } from "@/lib/correo/huella";
+import { htmlAviso, type DatosAviso } from "@/lib/correo/plantilla";
 import { Notificacion, sequelize, Turno, Vecino } from "@/lib/db";
 import { ReglaNegocioError } from "@/lib/errores";
 import { ETIQUETAS_TIPO_PROCEDIMIENTO, nombreAnimal } from "@/lib/etiquetas";
@@ -137,6 +139,43 @@ export async function anularAvisosPendientes(turnoIds: number[], transaction: Tr
 /* ───────────────────────── Envío ───────────────────────── */
 
 /**
+ * Datos de la versión HTML de un aviso, tomados del turno actual. Devuelve null si falta algo
+ * (el aviso se envía igual, solo en texto plano). Es seguro usar los datos actuales porque los
+ * avisos desactualizados se anulan al cancelar, reprogramar o completar el turno.
+ */
+function datosAviso(turno: Turno | undefined, vecino: string | undefined): DatosAviso | null {
+  const operativo = turno?.operativo;
+  if (!turno?.animal || !operativo?.zona || !vecino) return null;
+  return {
+    vecino,
+    animal: nombreAnimal(turno.animal),
+    servicio: ETIQUETAS_TIPO_PROCEDIMIENTO[turno.tipo_solicitado].toLowerCase(),
+    fecha: operativo.fecha,
+    horario: turno.horario,
+    lugar: operativo.lugar,
+    zona: operativo.zona.nombre,
+    motivo: turno.motivo_cancelacion,
+  };
+}
+
+/**
+ * Parte del correo correspondiente a la versión con diseño (`html` y su adjunto). Si faltan
+ * datos o la plantilla falla (p. ej. fecha mal formada), devuelve un objeto vacío: el aviso
+ * sale solo en texto plano en lugar de fallar (degradación, no error).
+ */
+function versionHtml(notificacion: Notificacion, turno: Turno | undefined, vecino: string | undefined): Pick<Correo, "html" | "adjuntos"> {
+  try {
+    // Todo el armado va dentro del try: ningún error aquí debe marcar el aviso como fallido.
+    const datos = datosAviso(turno, vecino);
+    if (!datos) return {};
+    return { html: htmlAviso(notificacion.tipo, datos), adjuntos: [ADJUNTO_HUELLA] };
+  } catch (error) {
+    console.error(`No se pudo armar el HTML de la notificación ${notificacion.id}; se envía solo texto:`, error);
+    return {};
+  }
+}
+
+/**
  * Procesador de envío (F12): toma las notificaciones pendientes cuya fecha programada ya
  * llegó, las envía y las marca como enviadas (con fecha de envío) o fallidas.
  * Las filas se bloquean con FOR UPDATE SKIP LOCKED: si el temporizador y el botón
@@ -157,20 +196,32 @@ export async function procesarPendientes(
     });
     if (pendientes.length === 0) return { enviadas: 0, fallidas: 0 };
 
-    // Emails actuales de los destinatarios (se consultan aparte: no se combina lock con include).
+    // Datos actuales de destinatarios y turnos (consultas aparte: no se combina lock con include).
     const vecinos = await Vecino.findAll({
-      attributes: ["id", "email"],
+      attributes: ["id", "nombre", "email"],
       where: { id: [...new Set(pendientes.map((notificacion) => notificacion.vecino_id))] },
       transaction,
     });
-    const emails = new Map(vecinos.map((vecino) => [vecino.id, vecino.email]));
+    const vecinosPorId = new Map(vecinos.map((vecino) => [vecino.id, vecino]));
+    const turnos = await Turno.findAll({
+      where: { id: [...new Set(pendientes.map((notificacion) => notificacion.turno_id))] },
+      include: [{ association: "animal" }, { association: "operativo", include: [{ association: "zona" }] }],
+      transaction,
+    });
+    const turnosPorId = new Map(turnos.map((turno) => [turno.id, turno]));
 
     const resultado: ResultadoProcesamiento = { enviadas: 0, fallidas: 0 };
     for (const notificacion of pendientes) {
       try {
-        const para = emails.get(notificacion.vecino_id);
-        if (!para) throw new Error("El vecino no tiene email registrado");
-        await enviar({ para, asunto: ASUNTOS_NOTIFICACION[notificacion.tipo], texto: notificacion.mensaje });
+        const vecino = vecinosPorId.get(notificacion.vecino_id);
+        if (!vecino?.email) throw new Error("El vecino no tiene email registrado");
+        await enviar({
+          para: vecino.email,
+          asunto: ASUNTOS_NOTIFICACION[notificacion.tipo],
+          texto: notificacion.mensaje,
+          // Versión con diseño: si faltan datos o falla la plantilla, sale solo texto plano.
+          ...versionHtml(notificacion, turnosPorId.get(notificacion.turno_id), vecino.nombre),
+        });
         await notificacion.update({ estado_envio: "enviado", fecha_envio: new Date() }, { transaction });
         resultado.enviadas += 1;
       } catch (error) {
